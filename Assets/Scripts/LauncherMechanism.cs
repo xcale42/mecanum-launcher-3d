@@ -5,14 +5,23 @@ using UnityEngine;
 
 namespace LauncherSim
 {
+    public enum RobotOperationMode
+    {
+        Attack = 0,  // Balls loaded in blue hopper, lower motor drives compound-bow eccentric 40T gears to launch toward +Z
+        Defense = 1  // Hopper empty, upper motor drives crank + black/blue parallelogram linkage to oscillate blue shield up/down
+    }
+
     /// <summary>
-    /// Simulates the dual-motor LEGO Technic + blue corrugated PP ping-pong launcher
-    /// faithfully matched to all 3 reference photos:
-    ///   - Lower horizontal TT motor -> helical worm gear -> twin stacked 40T gray gears + winch cam
-    ///     -> pulls twin red Technic striker beams against dynamic coiled steel spring -> snap launch!
-    ///   - Upper vertical TT motor -> translucent white taped cam gear -> medium gray spur gear
-    ///     -> spoked crank wheel -> black connecting rod -> blue/black top Technic rockers
-    ///     -> internal blue escapement gate releasing one ping-pong ball from the vertical magazine!
+    /// Faithfully simulates the user's Team 14 dual-motor Attack & Defense LEGO Technic mechanism:
+    ///   - ATTACK (Lower horizontal yellow TT motor / PIN_FIRE):
+    ///       Brown gear -> pinion -> horizontal Z-axis worm gear -> 90-deg mesh to HORIZONTAL bottom 40T gear (spinning CW)
+    ///       -> eccentric top 40T compound-bow cam + red center pin pushes the red Technic striker rod backward,
+    ///          stretching the coiled steel tension spring -> at cam drop-off, spring snaps red arm forward toward +Z
+    ///          (the rear of Photo 1 / 20261211_152453.jpg), launching the gravity-fed white ping-pong ball!
+    ///   - DEFENSE (Upper vertical yellow TT motor / PIN_DEFEND):
+    ///       Separate from attack (hopper unloaded). White taped 36T gear -> gray 24T spur gear -> coaxial spoked crank wheel
+    ///       -> vertical black connecting rod -> black & blue 4-bar parallelogram linkage oscillating the ENTIRE
+    ///          blue corrugated defense shield + attached ball hopper smoothly UP and DOWN while keeping it upright!
     /// </summary>
     public class LauncherMechanism : MonoBehaviour
     {
@@ -22,128 +31,138 @@ namespace LauncherSim
         [SerializeField] private LauncherVfx vfxController;
         [SerializeField] private CinemachineImpulseSource fireImpulseSource;
 
-        [Header("Lower Launch Assembly Transforms")]
+        [Header("Lower Attack Drivetrain (Horizontal Compound-Bow Eccentric 40T Cam)")]
+        [SerializeField] private Transform lowerBrownGearTransform;
+        [SerializeField] private Transform wormPinionTransform;
         [SerializeField] private Transform wormGearTransform;
-        [SerializeField] private Transform gear40LowerTransform;
-        [SerializeField] private Transform gear40UpperTransform;
-        [SerializeField] private Transform lowerAmberCamTransform;
-        [SerializeField] private Transform lowerWinchPinTransform;
-        [SerializeField] private Transform strikerAssemblyTransform;
-        [SerializeField] private Transform strikerWireHookTransform;
-        [SerializeField] private Transform winchWireMeshTransform;
-        [SerializeField] private DynamicCoilSpring coilSpring;
+        [SerializeField] private Transform gear40BottomPivot;     // Spins CW (+Y) around vertical axle
+        [SerializeField] private Transform redStrikerPivot;       // Horizontal striker arm + cam follower rod rotating in XZ plane
+        [SerializeField] private DynamicCoilSpring coilSpring;    // Green spring in user diagram stretching in XZ plane
 
-        [Header("Upper Feed Assembly Transforms")]
+        [Header("Upper Defense Drivetrain (4-Bar Parallelogram Shield Oscillator)")]
         [SerializeField] private Transform upperWhiteCamTransform;
         [SerializeField] private Transform upperGrayGearTransform;
         [SerializeField] private Transform upperSpokedWheelTransform;
         [SerializeField] private Transform upperCrankPinTransform;
-        [SerializeField] private Transform blueRockerPivotTransform;
+        [SerializeField] private Transform blackParallelogramPivot;
+        [SerializeField] private Transform blueParallelogramPivot;
         [SerializeField] private Transform blueRockerPinTransform;
-        [SerializeField] private Transform blackRockerPivotTransform;
         [SerializeField] private Transform blackConnectingRodTransform;
-        [SerializeField] private Transform internalFeedGateTransform;
+        [SerializeField] private Transform defenseShieldAssembly; // Blue corrugated defense shield + taped vertical hopper!
 
-        [Header("Magazine & Launch Points")]
+        [Header("Ball Hopper, Cradle, LDR Sensor & Launch Exit (+Z = Photo 1 Rear)")]
         [SerializeField] private Transform magazineStackOrigin;
         [SerializeField] private Transform chamberRestPoint;
         [SerializeField] private Transform muzzleExitPoint;
+        [SerializeField] private Renderer ldrIndicatorRenderer;
         [SerializeField] private Renderer[] cutawayWallRenderers;
         [SerializeField] private Material opaqueBlueMaterial;
         [SerializeField] private Material xrayBlueMaterial;
 
-        [Header("Tuning")]
+        [Header("Mechanical Geometry Parameters")]
         [SerializeField] private int maxMagazineCapacity = 4;
-        [SerializeField] private float strikerRetractStroke = 0.44f;
-        [SerializeField] private float cockDuration = 0.85f;
-        [SerializeField] private float feedCycleDuration = 0.68f;
-        [SerializeField] private float baseLaunchSpeed = 13.6f;
-        [SerializeField] private float launchElevationDeg = 14.5f;
+        [SerializeField] private float camReleaseAngleDeg = 232f;     // Drop-off angle on eccentric 40T cam
+        [SerializeField] private float strikerDrawAngleDeg = 32f;     // Max angular draw pulling back against spring
+        [SerializeField] private float camCyclesPerSecond = 0.72f;    // 40T gear rev/s during active firing
+        [SerializeField] private float wormReductionRatio = 12f;      // Worm spins 12x faster than 40T gear
+        [SerializeField] private float parallelogramArmLength = 0.54f;
+        [SerializeField] private float parallelogramBaseDeg = -18f;
+        [SerializeField] private float parallelogramSwingDeg = 24f;
+        [SerializeField] private float baseLaunchSpeed = 12.6f;
+        [SerializeField] private float launchElevationDeg = 9.5f;
 
         public event Action<PingPongBall> OnBallLaunched;
-        public event Action OnBallFed;
-        public event Action OnMagazineRefilled;
+        public event Action OnMechanismStateChanged;
 
-        // Public telemetry for HUD & verification
-        public float Charge01 => _charge01;
+        // Public Telemetry
+        public RobotOperationMode Mode => _mode;
+        public float SpringStretch01 => Mathf.Clamp01(_draw01);
+        public float CamAngleDeg => Mathf.Repeat(_gear40CwDeg, 360f);
+        public float UpperCrankAngleDeg => Mathf.Repeat(_upperCrankDeg, 360f);
+        public float ShieldLiftCm => _currentShieldDy * 10f;
         public int MagazineCount => _magazineBalls.Count;
         public int MaxMagazineCapacity => maxMagazineCapacity;
         public bool ChamberHasBall => _chamberBall != null && !_chamberBall.IsLaunched;
-        public bool IsCocking => _lowerState == LowerState.Cocking;
-        public bool IsFeeding => _feedActive;
-        public bool RapidFireEnabled => _rapidFire;
+        public bool LdrBallDetected => ChamberHasBall;
+        public bool LdrAutoFireEnabled => _ldrAutoFire;
+        public bool ContinuousFireEnabled => _continuousFire;
+        public bool DefenseOscillating => _defenseOscillating;
         public bool CutawayEnabled => _cutawayEnabled;
         public float LaunchPowerMultiplier => _launchPower;
         public float LowerMotorRpm => _lowerMotorRpm;
         public float UpperMotorRpm => _upperMotorRpm;
         public float WormAngleDeg => _wormAngleDeg;
-        public float UpperCamAngleDeg => _upperCamAngleDeg;
 
-        private enum LowerState { Idle, Cocking, Snapping, Recovering }
+        private RobotOperationMode _mode = RobotOperationMode.Attack;
 
-        private LowerState _lowerState = LowerState.Idle;
-        private float _charge01;
+        // Lower attack state
+        private bool _singleCycleActive;
+        private bool _continuousFire;
+        private bool _ldrAutoFire;
+        private float _ldrHoldTimer;
+        private float _manualLowerDir;
+        private float _gear40CwDeg;       // Cumulative CW rotation of bottom 40T gear
+        private float _wormAngleDeg;
+        private float _draw01;            // 0 = striker forward at rest, 1 = striker fully drawn back
+        private float _snapBouncePhase;
+        private bool _isSnapping;
         private float _snapTimer;
-        private float _recoverTimer;
-        private float _lastRatchetCharge;
-
-        private bool _feedActive;
-        private float _feedProgress;
-        private bool _ballDroppedThisCycle;
-
-        private bool _autoSequenceQueued;
-        private bool _rapidFire;
-        private float _rapidCooldown;
-        private bool _cutawayEnabled;
+        private float _lastRatchetDraw;
+        private float _lowerMotorRpm;
         private float _launchPower = 1.0f;
 
-        private float _manualLowerInput;
-        private float _manualUpperInput;
-
-        private float _wormAngleDeg;
-        private float _gear40AngleDeg;
-        private float _upperCamAngleDeg;
-        private float _lowerMotorRpm;
+        // Upper defense state
+        private bool _defenseOscillating;
+        private float _manualUpperDir;
+        private float _upperCrankDeg;
         private float _upperMotorRpm;
+        private float _currentShieldDy;
 
-        private Vector3 _strikerBaseLocalPos;
-        private Quaternion _strikerBaseLocalRot;
-        private Quaternion _blueRockerBaseRot;
-        private Quaternion _blackRockerBaseRot;
-        private Quaternion _feedGateBaseRot;
+        private bool _cutawayEnabled;
 
+        // Base poses cached from scene build
+        private Quaternion _strikerBaseRot;
+        private Vector3 _shieldBaseLocalPos;
+        private Quaternion _blackBarBaseRot;
+        private Quaternion _blueBarBaseRot;
+        private bool _posesCached;
+
+        // Balls (Attack mode only)
         private readonly List<GameObject> _magazineBalls = new List<GameObject>();
         private PingPongBall _chamberBall;
         private Transform _chamberDroppingBall;
+        private Vector3 _chamberDropStartLocalPos;
         private float _chamberDropT;
-        private Vector3 _chamberDropStartPos;
+        private float _chamberRefillDelay;
+
+        private MaterialPropertyBlock _ldrMpb;
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         public void BindParts(
             GameObject ballPref,
             LauncherAudio audioCtrl,
             LauncherVfx vfxCtrl,
             CinemachineImpulseSource impulse,
+            Transform brownGear,
+            Transform wormPinion,
             Transform wormGear,
-            Transform gear40Low,
-            Transform gear40Up,
-            Transform lowerCam,
-            Transform lowerPin,
-            Transform striker,
-            Transform strikerHook,
-            Transform winchWire,
+            Transform gear40Bottom,
+            Transform strikerPiv,
             DynamicCoilSpring spring,
-            Transform upperCam,
+            Transform upperWhiteCam,
             Transform upperGrayGear,
             Transform spokedWheel,
             Transform crankPin,
-            Transform blueRocker,
+            Transform blackBarPiv,
+            Transform blueBarPiv,
             Transform bluePin,
-            Transform blackRocker,
             Transform connectingRod,
-            Transform feedGate,
+            Transform shieldAsm,
             Transform magOrigin,
             Transform chamberPt,
             Transform muzzlePt,
+            Renderer ldrLed,
             Renderer[] cutawayWalls,
             Material opaqueBlue,
             Material xrayBlue)
@@ -153,29 +172,27 @@ namespace LauncherSim
             vfxController = vfxCtrl;
             fireImpulseSource = impulse;
 
+            lowerBrownGearTransform = brownGear;
+            wormPinionTransform = wormPinion;
             wormGearTransform = wormGear;
-            gear40LowerTransform = gear40Low;
-            gear40UpperTransform = gear40Up;
-            lowerAmberCamTransform = lowerCam;
-            lowerWinchPinTransform = lowerPin;
-            strikerAssemblyTransform = striker;
-            strikerWireHookTransform = strikerHook;
-            winchWireMeshTransform = winchWire;
+            gear40BottomPivot = gear40Bottom;
+            redStrikerPivot = strikerPiv;
             coilSpring = spring;
 
-            upperWhiteCamTransform = upperCam;
+            upperWhiteCamTransform = upperWhiteCam;
             upperGrayGearTransform = upperGrayGear;
             upperSpokedWheelTransform = spokedWheel;
             upperCrankPinTransform = crankPin;
-            blueRockerPivotTransform = blueRocker;
+            blackParallelogramPivot = blackBarPiv;
+            blueParallelogramPivot = blueBarPiv;
             blueRockerPinTransform = bluePin;
-            blackRockerPivotTransform = blackRocker;
             blackConnectingRodTransform = connectingRod;
-            internalFeedGateTransform = feedGate;
+            defenseShieldAssembly = shieldAsm;
 
             magazineStackOrigin = magOrigin;
             chamberRestPoint = chamberPt;
             muzzleExitPoint = muzzlePt;
+            ldrIndicatorRenderer = ldrLed;
             cutawayWallRenderers = cutawayWalls;
             opaqueBlueMaterial = opaqueBlue;
             xrayBlueMaterial = xrayBlue;
@@ -183,124 +200,128 @@ namespace LauncherSim
 
         private void Awake()
         {
+            _ldrMpb = new MaterialPropertyBlock();
             CacheBasePoses();
         }
 
         private void Start()
         {
             CacheBasePoses();
-            RefillMagazine(silent: true);
-            // Pre-seat one ball in the chamber so player can fire immediately on first press!
-            DropOneBallIntoChamber(instant: true);
-            ApplyMechanicalPoses();
+            SetOperationMode(RobotOperationMode.Attack, silent: true);
         }
 
         private void CacheBasePoses()
         {
-            if (strikerAssemblyTransform != null && _strikerBaseLocalPos == Vector3.zero)
+            if (_posesCached) return;
+            _posesCached = true;
+            if (redStrikerPivot != null) _strikerBaseRot = redStrikerPivot.localRotation;
+            if (defenseShieldAssembly != null) _shieldBaseLocalPos = defenseShieldAssembly.localPosition;
+            if (blackParallelogramPivot != null) _blackBarBaseRot = blackParallelogramPivot.localRotation;
+            if (blueParallelogramPivot != null) _blueBarBaseRot = blueParallelogramPivot.localRotation;
+        }
+
+        // -------------------- Mode & Public Controls --------------------
+
+        public void SetOperationMode(RobotOperationMode mode, bool silent = false)
+        {
+            _mode = mode;
+
+            if (_mode == RobotOperationMode.Attack)
             {
-                _strikerBaseLocalPos = strikerAssemblyTransform.localPosition;
-                _strikerBaseLocalRot = strikerAssemblyTransform.localRotation;
+                // Stop defense oscillation and return blue shield smoothly to home alignment over launch cradle
+                _defenseOscillating = false;
+                _manualUpperDir = 0f;
+                _upperCrankDeg = 0f;
+
+                RefillMagazine(silent: true);
+                if (!ChamberHasBall && _chamberDroppingBall == null)
+                    DropNextBallByGravity(instant: true);
             }
-            if (blueRockerPivotTransform != null && _blueRockerBaseRot == default)
-                _blueRockerBaseRot = blueRockerPivotTransform.localRotation;
-            if (blackRockerPivotTransform != null && _blackRockerBaseRot == default)
-                _blackRockerBaseRot = blackRockerPivotTransform.localRotation;
-            if (internalFeedGateTransform != null && _feedGateBaseRot == default)
-                _feedGateBaseRot = internalFeedGateTransform.localRotation;
+            else
+            {
+                // Defense mode: Attack & Defense are separate; unload balls and oscillate shield up/down!
+                _singleCycleActive = false;
+                _continuousFire = false;
+                _ldrAutoFire = false;
+                _manualLowerDir = 0f;
+                UnloadHopperAndChamber();
+                _defenseOscillating = true;
+            }
+
+            ApplyAllKinematics();
+            if (!silent && audioController != null) audioController.PlayUiClick();
+            OnMechanismStateChanged?.Invoke();
         }
 
-        // -------------------- Player / UI / API Commands --------------------
-
-        public void SetLaunchPower(float multiplier)
+        public void TriggerSingleFireCycle()
         {
-            _launchPower = Mathf.Clamp(multiplier, 0.6f, 1.4f);
+            if (_mode != RobotOperationMode.Attack)
+                SetOperationMode(RobotOperationMode.Attack, silent: true);
+
+            if (!ChamberHasBall && _chamberDroppingBall == null && _magazineBalls.Count > 0)
+                DropNextBallByGravity(instant: false);
+
+            _singleCycleActive = true;
+            OnMechanismStateChanged?.Invoke();
         }
 
-        public void SetRapidFire(bool enabled)
+        public void SetContinuousFire(bool enabled)
         {
-            _rapidFire = enabled;
-            if (_rapidFire)
-                _rapidCooldown = 0.05f;
+            if (enabled && _mode != RobotOperationMode.Attack)
+                SetOperationMode(RobotOperationMode.Attack, silent: true);
+            _continuousFire = enabled;
+            if (!enabled) _singleCycleActive = false;
+            OnMechanismStateChanged?.Invoke();
         }
+
+        public void SetLdrAutoFire(bool enabled)
+        {
+            if (enabled && _mode != RobotOperationMode.Attack)
+                SetOperationMode(RobotOperationMode.Attack, silent: true);
+            _ldrAutoFire = enabled;
+            _ldrHoldTimer = 0f;
+            OnMechanismStateChanged?.Invoke();
+        }
+
+        public void SetDefenseOscillating(bool enabled)
+        {
+            if (enabled && _mode != RobotOperationMode.Defense)
+            {
+                SetOperationMode(RobotOperationMode.Defense, silent: true);
+            }
+            else
+            {
+                _defenseOscillating = enabled;
+            }
+            OnMechanismStateChanged?.Invoke();
+        }
+
+        public void SetManualLowerMotor(float dir) => _manualLowerDir = Mathf.Clamp(dir, -1f, 1f);
+        public void SetManualUpperMotor(float dir) => _manualUpperDir = Mathf.Clamp(dir, -1f, 1f);
+        public void SetLaunchPower(float mult) => _launchPower = Mathf.Clamp(mult, 0.6f, 1.4f);
 
         public void SetCutaway(bool enabled)
         {
             _cutawayEnabled = enabled;
             if (cutawayWallRenderers == null) return;
-            Material targetMat = _cutawayEnabled ? xrayBlueMaterial : opaqueBlueMaterial;
-            if (targetMat == null) return;
+            Material mat = _cutawayEnabled ? xrayBlueMaterial : opaqueBlueMaterial;
+            if (mat == null) return;
             foreach (var r in cutawayWallRenderers)
-            {
-                if (r != null) r.sharedMaterial = targetMat;
-            }
-        }
-
-        public void SetManualLowerMotor(float dir)
-        {
-            _manualLowerInput = Mathf.Clamp(dir, -1f, 1f);
-        }
-
-        public void SetManualUpperMotor(float dir)
-        {
-            _manualUpperInput = Mathf.Clamp(dir, -1f, 1f);
-        }
-
-        /// <summary>
-        /// Triggers the lower TT motor to cock the red Technic striker against the coil spring and snap-fire!
-        /// </summary>
-        public bool TriggerFireCycle()
-        {
-            if (_lowerState == LowerState.Snapping || _lowerState == LowerState.Recovering)
-                return false;
-
-            if (_lowerState == LowerState.Idle)
-            {
-                _lowerState = LowerState.Cocking;
-                _lastRatchetCharge = _charge01;
-                return true;
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// Triggers the upper vertical TT motor cam-crank linkage to open the escapement gate and drop one ball.
-        /// </summary>
-        public bool TriggerFeedCycle()
-        {
-            if (_feedActive) return false;
-            _feedActive = true;
-            _feedProgress = 0f;
-            _ballDroppedThisCycle = false;
-            return true;
-        }
-
-        /// <summary>
-        /// One-button auto sequence: feeds a ball if chamber is empty, then cocks and fires!
-        /// </summary>
-        public void TriggerAutoFeedAndFire()
-        {
-            if (!ChamberHasBall && _chamberDroppingBall == null)
-            {
-                if (_magazineBalls.Count == 0)
-                    RefillMagazine();
-                TriggerFeedCycle();
-                _autoSequenceQueued = true;
-            }
-            else
-            {
-                TriggerFireCycle();
-            }
+                if (r != null) r.sharedMaterial = mat;
+            OnMechanismStateChanged?.Invoke();
         }
 
         public void RefillMagazine(bool silent = false)
         {
+            if (_mode == RobotOperationMode.Defense)
+                SetOperationMode(RobotOperationMode.Attack, silent: true);
+
             if (ballPrefab == null || magazineStackOrigin == null) return;
             int added = 0;
             while (_magazineBalls.Count < maxMagazineCapacity)
             {
                 GameObject ball = Instantiate(ballPrefab, magazineStackOrigin);
-                ball.name = $"MagBall_{_magazineBalls.Count + 1}";
+                ball.name = $"HopperBall_{_magazineBalls.Count + 1}";
                 var rb = ball.GetComponent<Rigidbody>();
                 if (rb != null)
                 {
@@ -313,40 +334,59 @@ namespace LauncherSim
                 added++;
             }
 
-            if (added > 0 && !silent)
-            {
-                if (audioController != null) audioController.PlayFeedDrop();
-                OnMagazineRefilled?.Invoke();
-            }
+            if (!ChamberHasBall && _chamberDroppingBall == null)
+                DropNextBallByGravity(instant: silent);
+
+            if (added > 0 && !silent && audioController != null)
+                audioController.PlayFeedDrop();
+
+            OnMechanismStateChanged?.Invoke();
         }
 
         public void ResetMechanism()
         {
-            _lowerState = LowerState.Idle;
-            _charge01 = 0f;
-            _feedActive = false;
-            _feedProgress = 0f;
-            _autoSequenceQueued = false;
-            _rapidFire = false;
-            _manualLowerInput = 0f;
-            _manualUpperInput = 0f;
+            _singleCycleActive = false;
+            _continuousFire = false;
+            _ldrAutoFire = false;
+            _defenseOscillating = false;
+            _manualLowerDir = 0f;
+            _manualUpperDir = 0f;
+            _gear40CwDeg = 0f;
+            _wormAngleDeg = 0f;
+            _draw01 = 0f;
+            _isSnapping = false;
+            _upperCrankDeg = 0f;
 
-            // Clear any loose launched balls in scene
+            // Clear launched loose balls
             var allBalls = FindObjectsByType<PingPongBall>(FindObjectsSortMode.None);
             foreach (var b in allBalls)
-            {
                 if (b != null) Destroy(b.gameObject);
-            }
             _magazineBalls.Clear();
             _chamberBall = null;
             _chamberDroppingBall = null;
 
-            RefillMagazine(silent: true);
-            DropOneBallIntoChamber(instant: true);
-            ApplyMechanicalPoses();
+            SetOperationMode(RobotOperationMode.Attack, silent: true);
         }
 
-        // -------------------- Per-Frame Kinematics & Physics --------------------
+        private void UnloadHopperAndChamber()
+        {
+            for (int i = 0; i < _magazineBalls.Count; i++)
+                if (_magazineBalls[i] != null) Destroy(_magazineBalls[i]);
+            _magazineBalls.Clear();
+
+            if (_chamberBall != null && !_chamberBall.IsLaunched)
+            {
+                Destroy(_chamberBall.gameObject);
+                _chamberBall = null;
+            }
+            if (_chamberDroppingBall != null)
+            {
+                Destroy(_chamberDroppingBall.gameObject);
+                _chamberDroppingBall = null;
+            }
+        }
+
+        // -------------------- Real-Time Kinematics & Physics --------------------
 
         private void Update()
         {
@@ -357,106 +397,145 @@ namespace LauncherSim
                 return;
             }
 
-            UpdateLowerMotor(dt);
-            UpdateUpperMotor(dt);
-            UpdateChamberDropAnimation(dt);
-            UpdateMagazineStackSettling(dt);
-            UpdateAutoAndRapidSequences(dt);
-            ApplyMechanicalPoses();
+            UpdateAttackEccentricCam(dt);
+            UpdateDefenseParallelogram(dt);
+            UpdateGravityBallFeed(dt);
+            ApplyAllKinematics();
+            UpdateLdrIndicator();
 
             if (audioController != null)
-            {
                 audioController.UpdateMotorLoops(_lowerMotorRpm / 180f, _upperMotorRpm / 160f, Time.timeScale);
-            }
         }
 
-        private void UpdateLowerMotor(float dt)
+        private void UpdateAttackEccentricCam(float dt)
         {
             _lowerMotorRpm = 0f;
 
-            if (_lowerState == LowerState.Cocking)
+            // Optional LDR GPIO-34 auto-fire simulation (just like mecanum.ino!)
+            if (_ldrAutoFire && _mode == RobotOperationMode.Attack && ChamberHasBall && !_singleCycleActive && !_continuousFire)
             {
-                float rate = 1f / Mathf.Max(0.2f, cockDuration);
-                _charge01 = Mathf.Min(1f, _charge01 + dt * rate);
-                _lowerMotorRpm = 175f;
-
-                // Worm spins fast (720 deg/sec), twin 40T gears turn at 1:12 worm reduction!
-                _wormAngleDeg += 760f * dt;
-                _gear40AngleDeg += (760f / 12f) * dt;
-
-                if (_charge01 - _lastRatchetCharge >= 0.24f)
+                _ldrHoldTimer += dt;
+                if (_ldrHoldTimer >= 0.25f)
                 {
-                    _lastRatchetCharge = _charge01;
-                    if (audioController != null) audioController.PlaySpringTick(_charge01);
-                }
-
-                if (_charge01 >= 1f)
-                {
-                    BeginSnapRelease();
+                    _ldrHoldTimer = 0f;
+                    _singleCycleActive = true;
                 }
             }
-            else if (_lowerState == LowerState.Snapping)
+            else if (!ChamberHasBall)
             {
-                const float snapDuration = 0.058f;
+                _ldrHoldTimer = 0f;
+            }
+
+            float motorDrive = 0f;
+            if (Mathf.Abs(_manualLowerDir) > 0.01f)
+            {
+                motorDrive = _manualLowerDir;
+            }
+            else if (_continuousFire || _singleCycleActive)
+            {
+                motorDrive = 1f;
+            }
+
+            float prevMod = Mathf.Repeat(_gear40CwDeg, 360f);
+
+            if (Mathf.Abs(motorDrive) > 0.01f)
+            {
+                float dCamDeg = motorDrive * (camCyclesPerSecond * 360f) * dt;
+                _gear40CwDeg += dCamDeg;
+                _wormAngleDeg += dCamDeg * wormReductionRatio;
+                _lowerMotorRpm = 175f * motorDrive;
+            }
+
+            float curMod = Mathf.Repeat(_gear40CwDeg, 360f);
+
+            // Detect eccentric compound-bow drop-off crossing camReleaseAngleDeg!
+            bool crossedDropOff = motorDrive > 0f && prevMod < camReleaseAngleDeg && curMod >= camReleaseAngleDeg;
+            // Detect end of single-shot full 360 revolution back to 0 deg home
+            bool finishedFullRev = _singleCycleActive && !_continuousFire && motorDrive > 0f && prevMod > 290f && curMod < 60f;
+            if (finishedFullRev)
+            {
+                _singleCycleActive = false;
+                _gear40CwDeg = Mathf.Floor(_gear40CwDeg / 360f) * 360f;
+                curMod = 0f;
+            }
+
+            if (crossedDropOff)
+            {
+                BeginSpringSnapRelease();
+            }
+
+            if (_isSnapping)
+            {
+                const float snapDur = 0.055f;
+                const float bounceDur = 0.22f;
                 _snapTimer += dt;
-                float u = Mathf.Clamp01(_snapTimer / snapDuration);
-                // Violent spring-accelerated forward snap
-                _charge01 = 1f - u * u;
-                if (u >= 1f)
+                if (_snapTimer <= snapDur)
                 {
-                    _charge01 = 0f;
-                    _lowerState = LowerState.Recovering;
-                    _recoverTimer = 0f;
-                    LaunchChamberedBall();
+                    float u = _snapTimer / snapDur;
+                    _draw01 = 1f - u * u;
+                    if (u >= 0.85f && ChamberHasBall)
+                    {
+                        LaunchChamberedBallTowardPlusZ();
+                    }
+                }
+                else if (_snapTimer <= snapDur + bounceDur)
+                {
+                    if (ChamberHasBall) LaunchChamberedBallTowardPlusZ();
+                    float u = (_snapTimer - snapDur) / bounceDur;
+                    _snapBouncePhase = Mathf.Sin(u * Mathf.PI * 2.5f) * 0.11f * (1f - u);
+                    _draw01 = _snapBouncePhase;
+                }
+                else
+                {
+                    _isSnapping = false;
+                    _draw01 = 0f;
+                    _lastRatchetDraw = 0f;
                 }
             }
-            else if (_lowerState == LowerState.Recovering)
+            else
             {
-                const float recoverDuration = 0.24f;
-                _recoverTimer += dt;
-                // Damped spring rebound oscillation
-                float u = Mathf.Clamp01(_recoverTimer / recoverDuration);
-                _charge01 = Mathf.Sin(u * Mathf.PI * 2.5f) * 0.09f * (1f - u);
-                if (u >= 1f)
+                // Compound-bow eccentric cam draw curve (0 deg -> camReleaseAngleDeg):
+                // Smoothly draws red striker rod backward as bottom 40T rotates CW & eccentric top 40T pushes lever!
+                if (curMod < camReleaseAngleDeg)
                 {
-                    _charge01 = 0f;
-                    _lowerState = LowerState.Idle;
-                }
-            }
-            else if (Mathf.Abs(_manualLowerInput) > 0.01f)
-            {
-                // Direct manual lower TT motor jog!
-                float dir = _manualLowerInput;
-                _lowerMotorRpm = 165f * dir;
-                _wormAngleDeg += 680f * dir * dt;
-                _gear40AngleDeg += (680f / 12f) * dir * dt;
-                _charge01 = Mathf.Clamp01(_charge01 + dir * dt * 0.95f);
+                    float u = curMod / camReleaseAngleDeg;
+                    // Compound-bow cam mechanical profile: smooth S-curve build up to full draw
+                    float camDraw = 0.5f - 0.5f * Mathf.Cos(u * Mathf.PI);
+                    _draw01 = camDraw;
 
-                if (_charge01 >= 0.995f && dir > 0f)
+                    if (motorDrive > 0f && _draw01 - _lastRatchetDraw >= 0.25f)
+                    {
+                        _lastRatchetDraw = _draw01;
+                        if (audioController != null) audioController.PlaySpringTick(_draw01);
+                    }
+                }
+                else
                 {
-                    BeginSnapRelease();
+                    // After drop-off until next revolution re-engagement, striker rests forward at 0
+                    _draw01 = Mathf.MoveTowards(_draw01, 0f, dt * 8f);
                 }
             }
         }
 
-        private void BeginSnapRelease()
+        private void BeginSpringSnapRelease()
         {
-            _lowerState = LowerState.Snapping;
+            _isSnapping = true;
             _snapTimer = 0f;
             if (audioController != null)
                 audioController.PlayStrikerFire(Mathf.InverseLerp(0.6f, 1.4f, _launchPower));
             if (fireImpulseSource != null)
-                fireImpulseSource.GenerateImpulse(new Vector3(-0.08f, -0.05f, 0.04f) * _launchPower);
+                fireImpulseSource.GenerateImpulse(new Vector3(0f, -0.04f, -0.07f) * _launchPower);
             if (vfxController != null && muzzleExitPoint != null)
-                vfxController.EmitMuzzleSnap(muzzleExitPoint.position, muzzleExitPoint.right);
+                vfxController.EmitMuzzleSnap(muzzleExitPoint.position, muzzleExitPoint.forward);
         }
 
-        private void LaunchChamberedBall()
+        private void LaunchChamberedBallTowardPlusZ()
         {
             if (_chamberBall == null || _chamberBall.IsLaunched) return;
 
             PingPongBall ball = _chamberBall;
             _chamberBall = null;
+            _chamberRefillDelay = 0.26f; // Next ball drops by gravity once striker clears cradle
 
             ball.transform.SetParent(null, worldPositionStays: true);
             if (muzzleExitPoint != null)
@@ -468,67 +547,106 @@ namespace LauncherSim
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
 
-            // Compute realistic ballistic launch vector (+X forward, slight +Y arc, tiny authentic mechanical scatter)
-            float rad = launchElevationDeg * Mathf.Deg2Rad;
-            float speed = baseLaunchSpeed * _launchPower * UnityEngine.Random.Range(0.97f, 1.03f);
-            float yawSpread = UnityEngine.Random.Range(-1.8f, 1.8f) * Mathf.Deg2Rad;
+            // Launch straight toward local +Z ("20261211_152453.jpg 的後方" = Robot Forward!)
+            float elevRad = launchElevationDeg * Mathf.Deg2Rad;
+            float yawSpread = UnityEngine.Random.Range(-1.4f, 1.4f) * Mathf.Deg2Rad;
             Vector3 localDir = new Vector3(
-                Mathf.Cos(rad) * Mathf.Cos(yawSpread),
-                Mathf.Sin(rad),
-                Mathf.Sin(yawSpread));
-            Vector3 worldDir = transform.TransformDirection(localDir).normalized;
+                Mathf.Sin(yawSpread),
+                Mathf.Sin(elevRad),
+                Mathf.Cos(elevRad) * Mathf.Cos(yawSpread)).normalized;
+
+            Vector3 worldDir = transform.TransformDirection(localDir);
+            float speed = baseLaunchSpeed * _launchPower * UnityEngine.Random.Range(0.98f, 1.02f);
 
             rb.linearVelocity = worldDir * speed;
-            // Realistic slight backspin from the striker hitting slightly below center
-            rb.angularVelocity = transform.TransformDirection(new Vector3(0f, 0f, 16f * _launchPower));
+            rb.angularVelocity = transform.TransformDirection(new Vector3(-16f * _launchPower, 0f, 0f));
 
             ball.Initialize(audioController, vfxController);
-            ball.MarkLaunched(muzzleExitPoint != null ? muzzleExitPoint.position : transform.position);
+            ball.MarkLaunched(muzzleExitPoint != null ? muzzleExitPoint.position : transform.position, transform.forward);
             OnBallLaunched?.Invoke(ball);
+            OnMechanismStateChanged?.Invoke();
         }
 
-        private void UpdateUpperMotor(float dt)
+        private void UpdateDefenseParallelogram(float dt)
         {
             _upperMotorRpm = 0f;
 
-            if (_feedActive)
+            float upperDrive = 0f;
+            if (Mathf.Abs(_manualUpperDir) > 0.01f)
             {
-                float rate = 1f / Mathf.Max(0.25f, feedCycleDuration);
-                _feedProgress += dt * rate;
-                _upperMotorRpm = 148f;
-                // One full 360-degree revolution of the crank wheel per feed cycle
-                _upperCamAngleDeg += 360f * rate * dt;
-
-                if (!_ballDroppedThisCycle && _feedProgress >= 0.45f)
-                {
-                    _ballDroppedThisCycle = true;
-                    DropOneBallIntoChamber(instant: false);
-                }
-
-                if (_feedProgress >= 1f)
-                {
-                    _feedActive = false;
-                    _feedProgress = 0f;
-                }
+                upperDrive = _manualUpperDir;
             }
-            else if (Mathf.Abs(_manualUpperInput) > 0.01f)
+            else if (_defenseOscillating)
             {
-                float dir = _manualUpperInput;
-                _upperMotorRpm = 140f * dir;
-                float prevTurns = Mathf.Floor(_upperCamAngleDeg / 360f);
-                _upperCamAngleDeg += 260f * dir * dt;
-                float newTurns = Mathf.Floor(_upperCamAngleDeg / 360f);
-                if (newTurns > prevTurns && !ChamberHasBall && _chamberDroppingBall == null)
+                upperDrive = 1f;
+            }
+
+            if (Mathf.Abs(upperDrive) > 0.01f)
+            {
+                // ~1.35 full oscillations/sec at normal speed so defense wave looks super lively!
+                _upperCrankDeg += upperDrive * 485f * dt;
+                _upperMotorRpm = 152f * upperDrive;
+            }
+            else if (_mode == RobotOperationMode.Attack)
+            {
+                // Smoothly settle crank angle back to nearest neutral multiple of 360 so blue hopper aligns with launch cradle
+                float mod = Mathf.Repeat(_upperCrankDeg, 360f);
+                if (mod > 180f) mod -= 360f;
+                if (Mathf.Abs(mod) > 0.5f)
                 {
-                    DropOneBallIntoChamber(instant: false);
+                    float step = Mathf.MoveTowards(mod, 0f, 360f * dt);
+                    _upperCrankDeg += (step - mod);
                 }
             }
         }
 
-        private void DropOneBallIntoChamber(bool instant)
+        private void UpdateGravityBallFeed(float dt)
         {
-            if (ChamberHasBall || _chamberDroppingBall != null) return;
-            if (_magazineBalls.Count == 0 || chamberRestPoint == null) return;
+            if (_mode != RobotOperationMode.Attack) return;
+
+            if (_chamberRefillDelay > 0f)
+                _chamberRefillDelay -= dt;
+
+            // Gravity-drop next ball into launch cradle once striker is clear and cradle is empty
+            if (!ChamberHasBall && _chamberDroppingBall == null && _chamberRefillDelay <= 0f && _magazineBalls.Count > 0 && !_isSnapping)
+            {
+                DropNextBallByGravity(instant: false);
+            }
+
+            if (_chamberDroppingBall != null && chamberRestPoint != null)
+            {
+                _chamberDropT += dt / 0.22f;
+                float u = Mathf.Clamp01(_chamberDropT);
+                float yCurve = u < 0.78f
+                    ? (u / 0.78f) * (u / 0.78f)
+                    : 1f - Mathf.Sin(((u - 0.78f) / 0.22f) * Mathf.PI) * 0.12f;
+
+                Vector3 targetLocal = chamberRestPoint.localPosition;
+                Vector3 pos = Vector3.Lerp(_chamberDropStartLocalPos, targetLocal, u);
+                pos.y = Mathf.Lerp(_chamberDropStartLocalPos.y, targetLocal.y, yCurve);
+                _chamberDroppingBall.localPosition = pos;
+
+                if (u >= 1f)
+                {
+                    _chamberDroppingBall.SetParent(chamberRestPoint, false);
+                    _chamberDroppingBall.localPosition = Vector3.zero;
+                    _chamberDroppingBall = null;
+                    OnMechanismStateChanged?.Invoke();
+                }
+            }
+
+            for (int i = 0; i < _magazineBalls.Count; i++)
+            {
+                GameObject b = _magazineBalls[i];
+                if (b == null) continue;
+                Vector3 target = new Vector3(0f, i * 0.405f + 0.12f, 0f);
+                b.transform.localPosition = Vector3.MoveTowards(b.transform.localPosition, target, dt * 3.8f);
+            }
+        }
+
+        private void DropNextBallByGravity(bool instant)
+        {
+            if (ChamberHasBall || _chamberDroppingBall != null || _magazineBalls.Count == 0 || chamberRestPoint == null) return;
 
             GameObject ballGo = _magazineBalls[0];
             _magazineBalls.RemoveAt(0);
@@ -546,164 +664,88 @@ namespace LauncherSim
             }
             else
             {
+                ballGo.transform.SetParent(transform, worldPositionStays: true);
                 _chamberDroppingBall = ballGo.transform;
-                _chamberDropStartPos = ballGo.transform.position;
+                _chamberDropStartLocalPos = ballGo.transform.localPosition;
                 _chamberDropT = 0f;
                 if (audioController != null) audioController.PlayFeedDrop();
-                OnBallFed?.Invoke();
             }
         }
 
-        private void UpdateChamberDropAnimation(float dt)
+        private void ApplyAllKinematics()
         {
-            if (_chamberDroppingBall == null || chamberRestPoint == null) return;
-
-            _chamberDropT += dt / 0.22f;
-            float u = Mathf.Clamp01(_chamberDropT);
-            // Gravity-like acceleration with tiny bounce settle in the blue corrugated cradle
-            float yCurve = u < 0.78f
-                ? (u / 0.78f) * (u / 0.78f)
-                : 1f - Mathf.Sin(((u - 0.78f) / 0.22f) * Mathf.PI) * 0.14f;
-
-            Vector3 target = chamberRestPoint.position;
-            Vector3 pos = Vector3.Lerp(_chamberDropStartPos, target, u);
-            pos.y = Mathf.Lerp(_chamberDropStartPos.y, target.y, yCurve);
-            _chamberDroppingBall.position = pos;
-
-            if (u >= 1f)
-            {
-                _chamberDroppingBall.SetParent(chamberRestPoint, false);
-                _chamberDroppingBall.localPosition = Vector3.zero;
-                _chamberDroppingBall = null;
-            }
-        }
-
-        private void UpdateMagazineStackSettling(float dt)
-        {
-            for (int i = 0; i < _magazineBalls.Count; i++)
-            {
-                GameObject b = _magazineBalls[i];
-                if (b == null) continue;
-                Vector3 target = new Vector3(0f, i * 0.405f + 0.12f, 0f);
-                b.transform.localPosition = Vector3.MoveTowards(b.transform.localPosition, target, dt * 3.8f);
-            }
-        }
-
-        private void UpdateAutoAndRapidSequences(float dt)
-        {
-            if (_autoSequenceQueued)
-            {
-                if (ChamberHasBall && _chamberDroppingBall == null && !_feedActive && _lowerState == LowerState.Idle)
-                {
-                    _autoSequenceQueued = false;
-                    TriggerFireCycle();
-                }
-            }
-
-            if (_rapidFire)
-            {
-                if (_lowerState == LowerState.Idle && !_feedActive && _chamberDroppingBall == null)
-                {
-                    _rapidCooldown -= dt;
-                    if (_rapidCooldown <= 0f)
-                    {
-                        if (!ChamberHasBall)
-                        {
-                            if (_magazineBalls.Count == 0)
-                            {
-                                _rapidFire = false;
-                                return;
-                            }
-                            TriggerFeedCycle();
-                            _rapidCooldown = 0.14f;
-                        }
-                        else
-                        {
-                            TriggerFireCycle();
-                            _rapidCooldown = 0.22f;
-                        }
-                    }
-                }
-            }
-        }
-
-        private void ApplyMechanicalPoses()
-        {
-            // 1. Lower motor worm gear & twin stacked 40T gray spur gears & rear amber cam wheel
+            // --- 1. LOWER ATTACK DRIVETRAIN (Compound-Bow Eccentric Horizontal 40T Cam!) ---
+            if (lowerBrownGearTransform != null)
+                lowerBrownGearTransform.localRotation = Quaternion.Euler(0f, 0f, -_wormAngleDeg * 0.45f);
+            if (wormPinionTransform != null)
+                wormPinionTransform.localRotation = Quaternion.Euler(0f, 0f, _wormAngleDeg);
+            // Worm gear lies along horizontal Z axis!
             if (wormGearTransform != null)
-                wormGearTransform.localRotation = Quaternion.Euler(_wormAngleDeg, 0f, 0f);
-            if (gear40LowerTransform != null)
-                gear40LowerTransform.localRotation = Quaternion.Euler(0f, 0f, -_gear40AngleDeg);
-            if (gear40UpperTransform != null)
-                gear40UpperTransform.localRotation = Quaternion.Euler(0f, 0f, _gear40AngleDeg);
-            if (lowerAmberCamTransform != null)
-                lowerAmberCamTransform.localRotation = Quaternion.Euler(0f, 0f, -_gear40AngleDeg * 1.4f);
+                wormGearTransform.localRotation = Quaternion.Euler(0f, 0f, _wormAngleDeg);
+            // Bottom 40T gear lies HORIZONTAL in XZ plane and spins CLOCKWISE (+Y)!
+            // Eccentric top 40T gear is a child of gear40BottomPivot so it orbits eccentrically like a compound bow cam!
+            if (gear40BottomPivot != null)
+                gear40BottomPivot.localRotation = Quaternion.Euler(0f, _gear40CwDeg, 0f);
 
-            // 2. Red twin-beam Technic striker arm slides back along -X with subtle cocking tilt
-            if (strikerAssemblyTransform != null)
-            {
-                Vector3 retractOffset = new Vector3(-_charge01 * strikerRetractStroke, -_charge01 * 0.03f, 0f);
-                strikerAssemblyTransform.localPosition = _strikerBaseLocalPos + retractOffset;
-                strikerAssemblyTransform.localRotation = _strikerBaseLocalRot * Quaternion.Euler(0f, 0f, _charge01 * 6.5f);
-            }
+            // Red striker arm swings horizontally in XZ plane:
+            // +Y rotation pulls striker arm BACKWARD toward -Z (stretching the steel spring);
+            // 0 deg = snapped forward toward +Z (Photo 1 rear exit)!
+            if (redStrikerPivot != null)
+                redStrikerPivot.localRotation = _strikerBaseRot * Quaternion.Euler(0f, _draw01 * strikerDrawAngleDeg, 0f);
 
-            // 3. Taut silver winch wire stretched between lower cam pin and rear of striker arm
-            if (winchWireMeshTransform != null && lowerWinchPinTransform != null && strikerWireHookTransform != null)
-            {
-                Vector3 p0 = lowerWinchPinTransform.position;
-                Vector3 p1 = strikerWireHookTransform.position;
-                Vector3 diff = p1 - p0;
-                float len = diff.magnitude;
-                if (len > 0.005f)
-                {
-                    winchWireMeshTransform.position = (p0 + p1) * 0.5f;
-                    winchWireMeshTransform.rotation = Quaternion.FromToRotation(Vector3.up, diff / len);
-                    winchWireMeshTransform.localScale = new Vector3(0.011f, len * 0.5f, 0.011f);
-                }
-            }
-
-            // 4. Dynamic coiled steel spring updates automatically in LateUpdate, also refresh immediately
             if (coilSpring != null)
                 coilSpring.RebuildNow();
 
-            // 5. Upper vertical motor -> white taped cam gear -> meshing gray gear -> spoked crank wheel
+            // --- 2. UPPER DEFENSE DRIVETRAIN (True 4-Bar Parallelogram Shield Oscillation!) ---
             if (upperWhiteCamTransform != null)
-                upperWhiteCamTransform.localRotation = Quaternion.Euler(0f, 0f, _upperCamAngleDeg);
+                upperWhiteCamTransform.localRotation = Quaternion.Euler(0f, 0f, _upperCrankDeg * 0.65f);
             if (upperGrayGearTransform != null)
-                upperGrayGearTransform.localRotation = Quaternion.Euler(0f, 0f, -_upperCamAngleDeg * 1.55f);
+                upperGrayGearTransform.localRotation = Quaternion.Euler(0f, 0f, -_upperCrankDeg);
             if (upperSpokedWheelTransform != null)
-                upperSpokedWheelTransform.localRotation = Quaternion.Euler(0f, 0f, -_upperCamAngleDeg);
+                upperSpokedWheelTransform.localRotation = Quaternion.Euler(0f, 0f, -_upperCrankDeg);
 
-            // 6. Crank-rocker linkage: spoked wheel crank pin drives blue & black top Technic beams
-            float crankWave = Mathf.Sin(_upperCamAngleDeg * Mathf.Deg2Rad); // -1..+1
-            float rockerSwingDeg = crankWave * 16f;
-            if (blueRockerPivotTransform != null)
-                blueRockerPivotTransform.localRotation = _blueRockerBaseRot * Quaternion.Euler(0f, 0f, rockerSwingDeg);
-            if (blackRockerPivotTransform != null)
-                blackRockerPivotTransform.localRotation = _blackRockerBaseRot * Quaternion.Euler(0f, 0f, rockerSwingDeg * 0.85f);
+            float deltaDeg = Mathf.Sin(_upperCrankDeg * Mathf.Deg2Rad) * parallelogramSwingDeg;
+            float theta0Rad = parallelogramBaseDeg * Mathf.Deg2Rad;
+            float thetaRad = (parallelogramBaseDeg + deltaDeg) * Mathf.Deg2Rad;
 
-            // Keep black vertical connecting rod EXACTLY pinned between rotating crank pin & blue rocker joint!
+            if (blackParallelogramPivot != null)
+                blackParallelogramPivot.localRotation = _blackBarBaseRot * Quaternion.Euler(0f, 0f, deltaDeg);
+            if (blueParallelogramPivot != null)
+                blueParallelogramPivot.localRotation = _blueBarBaseRot * Quaternion.Euler(0f, 0f, deltaDeg);
+
+            // Exact parallelogram coupler translation: stays 100% upright while rocking UP & DOWN!
+            float dx = parallelogramArmLength * (Mathf.Cos(thetaRad) - Mathf.Cos(theta0Rad));
+            float dy = parallelogramArmLength * (Mathf.Sin(thetaRad) - Mathf.Sin(theta0Rad));
+            _currentShieldDy = dy;
+
+            if (defenseShieldAssembly != null)
+                defenseShieldAssembly.localPosition = _shieldBaseLocalPos + new Vector3(dx, dy, 0f);
+
+            // Keep black vertical connecting rod accurately pinned between spoked crank pin <-> blue parallelogram pin!
             if (blackConnectingRodTransform != null && upperCrankPinTransform != null && blueRockerPinTransform != null)
             {
                 Vector3 bottom = upperCrankPinTransform.position;
                 Vector3 top = blueRockerPinTransform.position;
-                Vector3 rodVec = top - bottom;
-                float rodLen = rodVec.magnitude;
-                if (rodLen > 0.01f)
+                Vector3 diff = top - bottom;
+                float len = diff.magnitude;
+                if (len > 0.01f)
                 {
                     blackConnectingRodTransform.position = (bottom + top) * 0.5f;
-                    blackConnectingRodTransform.rotation = Quaternion.FromToRotation(Vector3.up, rodVec / rodLen);
-                    blackConnectingRodTransform.localScale = new Vector3(0.036f, rodLen * 0.5f, 0.036f);
+                    blackConnectingRodTransform.rotation = Quaternion.FromToRotation(Vector3.up, diff / len);
+                    blackConnectingRodTransform.localScale = new Vector3(0.036f, len * 0.5f, 0.036f);
                 }
             }
+        }
 
-            // 7. Internal blue escapement feed gate swings open with crank wave
-            if (internalFeedGateTransform != null)
-            {
-                float gateOpen01 = Mathf.Clamp01(Mathf.Sin(_feedProgress * Mathf.PI));
-                if (!_feedActive) gateOpen01 = Mathf.Clamp01(crankWave) * 0.7f;
-                internalFeedGateTransform.localRotation = _feedGateBaseRot * Quaternion.Euler(0f, 0f, -gateOpen01 * 58f);
-            }
+        private void UpdateLdrIndicator()
+        {
+            if (ldrIndicatorRenderer == null || _ldrMpb == null) return;
+            Color ledCol = LdrBallDetected ? LauncherPalette.UiReadyGreen : LauncherPalette.UiTextDim;
+            Color emCol = LdrBallDetected ? LauncherPalette.UiReadyGreen * 2.2f : Color.black;
+            ldrIndicatorRenderer.GetPropertyBlock(_ldrMpb);
+            _ldrMpb.SetColor(BaseColorId, ledCol);
+            _ldrMpb.SetColor(EmissionColorId, emCol);
+            ldrIndicatorRenderer.SetPropertyBlock(_ldrMpb);
         }
     }
 }

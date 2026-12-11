@@ -400,6 +400,125 @@ namespace LauncherSim
         }
 
         /// <summary>
+        /// Builds the hub + dual flanges of a Mecanum wheel (rotation axis = X, diameter = 2*radius).
+        /// </summary>
+        public static Mesh CreateMecanumHubMesh(string name, float hubRadius, float width)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            var uvs = new List<Vector2>();
+
+            // Central cylindrical drum along X
+            AddCylinderAlongX(verts, tris, uvs, hubRadius * 0.72f, width * 0.96f, 24);
+            // Left & right octagonal/round side mounting plates along X
+            float plateX = width * 0.38f;
+            float plateT = width * 0.14f;
+            AddBox(verts, tris, uvs, new Vector3(-plateX, 0f, 0f), new Vector3(plateT, hubRadius * 1.55f, hubRadius * 1.55f), Quaternion.Euler(22.5f, 0f, 0f));
+            AddBox(verts, tris, uvs, new Vector3(-plateX, 0f, 0f), new Vector3(plateT, hubRadius * 1.55f, hubRadius * 1.55f), Quaternion.Euler(67.5f, 0f, 0f));
+            AddBox(verts, tris, uvs, new Vector3( plateX, 0f, 0f), new Vector3(plateT, hubRadius * 1.55f, hubRadius * 1.55f), Quaternion.Euler(22.5f, 0f, 0f));
+            AddBox(verts, tris, uvs, new Vector3( plateX, 0f, 0f), new Vector3(plateT, hubRadius * 1.55f, hubRadius * 1.55f), Quaternion.Euler(67.5f, 0f, 0f));
+
+            return BuildMesh(name, verts, tris, uvs);
+        }
+
+        /// <summary>
+        /// Builds the 9 angled 45-degree rubber rollers around a Mecanum wheel (rotation axis = X).
+        /// rollerSign = +1 or -1 sets left-handed vs right-handed 45-degree X-pattern!
+        /// </summary>
+        public static Mesh CreateMecanumRollersMesh(string name, float ringRadius, float rollerRadius, float rollerLength, int rollerCount, float rollerSign)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            var uvs = new List<Vector2>();
+
+            const int segs = 10;
+            for (int r = 0; r < rollerCount; r++)
+            {
+                float theta = (r / (float)rollerCount) * Mathf.PI * 2f;
+                // Center of roller around wheel circumference in YZ plane
+                Vector3 center = new Vector3(0f, Mathf.Cos(theta) * ringRadius, Mathf.Sin(theta) * ringRadius);
+                Vector3 radial = new Vector3(0f, Mathf.Cos(theta), Mathf.Sin(theta));
+                Vector3 tangent = new Vector3(0f, -Mathf.Sin(theta), Mathf.Cos(theta));
+                // Roller axis is angled 45 degrees between wheel axle (+X) and wheel tangent
+                Vector3 axis = (Vector3.right + tangent * rollerSign).normalized;
+                Vector3 binormal = Vector3.Cross(axis, radial).normalized;
+
+                // Tapered barrel roller (3 rings: end0, mid, end1)
+                float halfL = rollerLength * 0.5f;
+                Vector3 p0 = center - axis * halfL;
+                Vector3 pM = center;
+                Vector3 p1 = center + axis * halfL;
+                float rEnd = rollerRadius * 0.72f;
+                float rMid = rollerRadius;
+
+                for (int i = 0; i < segs; i++)
+                {
+                    float a0 = (i / (float)segs) * Mathf.PI * 2f;
+                    float a1 = ((i + 1) / (float)segs) * Mathf.PI * 2f;
+                    Vector3 d0 = radial * Mathf.Cos(a0) + binormal * Mathf.Sin(a0);
+                    Vector3 d1 = radial * Mathf.Cos(a1) + binormal * Mathf.Sin(a1);
+
+                    // First half barrel
+                    AddQuad(verts, tris, uvs, p0 + d0 * rEnd, p0 + d1 * rEnd, pM + d1 * rMid, pM + d0 * rMid, rollerLength);
+                    // Second half barrel
+                    AddQuad(verts, tris, uvs, pM + d0 * rMid, pM + d1 * rMid, p1 + d1 * rEnd, p1 + d0 * rEnd, rollerLength);
+                    // Caps
+                    AddTri(verts, tris, uvs, p0, p0 + d1 * rEnd, p0 + d0 * rEnd, rollerRadius);
+                    AddTri(verts, tris, uvs, p1, p1 + d0 * rEnd, p1 + d1 * rEnd, rollerRadius);
+                }
+            }
+
+            return BuildMesh(name, verts, tris, uvs);
+        }
+
+        /// <summary>
+        /// Builds a realistic twisted silver iron binding wire loop (固定鐵絲) tying the lower TT motor to the frame.
+        /// </summary>
+        public static Mesh CreateBindingWireMesh(string name, Vector3[] points, float wireRadius = 0.008f, int tubeSegs = 6)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            var uvs = new List<Vector2>();
+
+            if (points == null || points.Length < 2)
+                return BuildMesh(name, verts, tris, uvs);
+
+            int baseVert = 0;
+            for (int i = 0; i < points.Length; i++)
+            {
+                Vector3 tangent = i == 0
+                    ? (points[1] - points[0]).normalized
+                    : (i == points.Length - 1 ? (points[i] - points[i - 1]).normalized : (points[i + 1] - points[i - 1]).normalized);
+                Vector3 upRef = Mathf.Abs(Vector3.Dot(tangent, Vector3.up)) > 0.9f ? Vector3.right : Vector3.up;
+                Vector3 right = Vector3.Cross(tangent, upRef).normalized;
+                Vector3 up = Vector3.Cross(right, tangent).normalized;
+
+                for (int j = 0; j < tubeSegs; j++)
+                {
+                    float a = (j / (float)tubeSegs) * Mathf.PI * 2f;
+                    verts.Add(points[i] + (right * Mathf.Cos(a) + up * Mathf.Sin(a)) * wireRadius);
+                    uvs.Add(new Vector2(i / (float)points.Length, j / (float)tubeSegs));
+                }
+            }
+
+            for (int i = 0; i < points.Length - 1; i++)
+            {
+                for (int j = 0; j < tubeSegs; j++)
+                {
+                    int jn = (j + 1) % tubeSegs;
+                    int a = baseVert + i * tubeSegs + j;
+                    int b = baseVert + i * tubeSegs + jn;
+                    int c = baseVert + (i + 1) * tubeSegs + jn;
+                    int d = baseVert + (i + 1) * tubeSegs + j;
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(a); tris.Add(d); tris.Add(c);
+                }
+            }
+
+            return BuildMesh(name, verts, tris, uvs);
+        }
+
+        /// <summary>
         /// Builds a sleek flat hollow bullseye ring lying in the XZ plane (centered at Y = 0).
         /// </summary>
         public static Mesh CreateHollowRingMesh(string name, float innerRadius, float outerRadius, float height, int segments = 40)

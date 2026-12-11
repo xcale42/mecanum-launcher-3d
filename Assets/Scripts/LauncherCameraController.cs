@@ -6,62 +6,56 @@ using UnityEngine.InputSystem;
 namespace LauncherSim
 {
     /// <summary>
-    /// Cinemachine 3.x orbital inspection camera controller.
-    /// Supports 360-degree drag orbit, scroll zoom, middle-drag / WASD pan,
-    /// 5 smooth preset viewpoints matched to the 3 reference photos + Overview + Target Range,
-    /// slow idle orbit during the Title screen, and Cinemachine Impulse recoil.
+    /// Cinemachine 3.x orbital inspection camera that follows the Mecanum robot cleanly
+    /// as it drives omnidirectionally, supports 360-degree drag orbit, scroll zoom,
+    /// middle-drag pan, and 5 engineering presets matched to the user's diagram & 3 photos.
     /// </summary>
     public class LauncherCameraController : MonoBehaviour
     {
         [SerializeField] private CinemachineCamera cinemachineCamera;
+        [SerializeField] private Transform followTarget;
 
         public enum CameraPreset
         {
-            Overview = 0,
-            RightGearsPhoto1 = 1,
-            LeftSpringPhoto3 = 2,
-            RearChutePhoto2 = 3,
-            TargetRange = 4
+            RobotOverview = 0,       // F1: Full 3/4 view of Mecanum chassis + upper Attack/Defense mechanism
+            TopDownEccentricCam = 1, // F2: Top-down compound-bow eccentric 40T cam view (matches 未命名.png!)
+            Photo1BaffleSide = 2,    // F3: Photo 1 (-Z side): blue defense shield, worm gear, twin 40T gears, white cam
+            Photo3SpringSide = 3,    // F4: Photo 3 (+Z firing exit side): twin red striker, spring, spoked crank & rod
+            Photo2RearMotors = 4     // F5: Photo 2 (-X side): vertical & horizontal TT motors, zip tie, worm gear
         }
 
         [Header("Orbit Limits")]
-        [SerializeField] private float minDistance = 1.65f;
-        [SerializeField] private float maxDistance = 13.5f;
-        [SerializeField] private float minPitch = 6f;
-        [SerializeField] private float maxPitch = 76f;
-        [SerializeField] private float smoothRate = 9f;
+        [SerializeField] private float minDistance = 1.6f;
+        [SerializeField] private float maxDistance = 13.0f;
+        [SerializeField] private float minPitch = 5f;
+        [SerializeField] private float maxPitch = 86f;
+        [SerializeField] private float smoothRate = 9.5f;
 
-        private Vector3 _targetFocus = new Vector3(1.55f, 0.96f, 0f);
-        private Vector3 _currentFocus = new Vector3(1.55f, 0.96f, 0f);
-        private float _targetYaw = 28f;
-        private float _currentYaw = 28f;
-        private float _targetPitch = 20f;
-        private float _currentPitch = 20f;
-        private float _targetDistance = 5.3f;
-        private float _currentDistance = 5.3f;
+        private Vector3 _localFocusOffset = new Vector3(0.05f, 1.35f, 0.05f);
+        private Vector3 _currentLocalOffset = new Vector3(0.05f, 1.35f, 0.05f);
+        private float _targetYaw = -36f;
+        private float _currentYaw = -36f;
+        private float _targetPitch = 24f;
+        private float _currentPitch = 24f;
+        private float _targetDistance = 5.4f;
+        private float _currentDistance = 5.4f;
 
-        private bool _idleOrbitMode = true;
         private bool _isDraggingOrbit;
         private bool _isDraggingPan;
-        private CameraPreset _activePreset = CameraPreset.Overview;
+        private CameraPreset _activePreset = CameraPreset.RobotOverview;
 
         public CameraPreset ActivePreset => _activePreset;
         public float CurrentDistance => _currentDistance;
-        public Vector3 CurrentFocus => _currentFocus;
 
-        public void BindCamera(CinemachineCamera vcam)
+        public void BindCamera(CinemachineCamera vcam, Transform robotRoot)
         {
             cinemachineCamera = vcam;
-        }
-
-        public void SetIdleOrbit(bool idle)
-        {
-            _idleOrbitMode = idle;
+            followTarget = robotRoot;
         }
 
         private void Awake()
         {
-            ApplyPreset(CameraPreset.Overview, instant: true);
+            ApplyPreset(CameraPreset.RobotOverview, instant: true);
         }
 
         public void ApplyPreset(CameraPreset preset, bool instant = false)
@@ -69,50 +63,50 @@ namespace LauncherSim
             _activePreset = preset;
             switch (preset)
             {
-                case CameraPreset.Overview:
-                    // Hero 3/4 workshop view showing full launcher gear side + muzzle + glowing rings & target cups ahead
-                    _targetFocus = new Vector3(1.60f, 0.96f, 0.0f);
-                    _targetYaw = 28f;
-                    _targetPitch = 20f;
-                    _targetDistance = 5.35f;
+                case CameraPreset.RobotOverview:
+                    // Hero 3/4 view showing Mecanum 45-deg wheels + electronics + full Attack/Defense mechanism
+                    _localFocusOffset = new Vector3(0.08f, 1.38f, 0.04f);
+                    _targetYaw = -36f;
+                    _targetPitch = 22f;
+                    _targetDistance = 5.65f;
                     break;
 
-                case CameraPreset.RightGearsPhoto1:
-                    // Matches Photo 1 (-Z side): blue taped baffle, worm gear, twin 40T gears, white cam gear
-                    _targetFocus = new Vector3(0.18f, 1.04f, -0.04f);
-                    _targetYaw = 0f;
-                    _targetPitch = 10f;
-                    _targetDistance = 3.50f;
-                    break;
-
-                case CameraPreset.LeftSpringPhoto3:
-                    // Matches Photo 3 (+Z side): twin red Technic beams, coiled spring, spoked crank wheel & black rod
-                    _targetFocus = new Vector3(0.18f, 1.04f, 0.04f);
-                    _targetYaw = 180f;
-                    _targetPitch = 11f;
-                    _targetDistance = 3.50f;
-                    break;
-
-                case CameraPreset.RearChutePhoto2:
-                    // Matches Photo 2 (Rear-3/4 from -X looking +X): vertical yellow TT motor, zip tie, worm gear, ball chute
-                    _targetFocus = new Vector3(0.08f, 1.04f, 0.0f);
-                    _targetYaw = 70f;
-                    _targetPitch = 16f;
+                case CameraPreset.TopDownEccentricCam:
+                    // Directly matches user's hand-drawn diagram (未命名.png): top-down view of horizontal 40T eccentric cam, rod & spring!
+                    _localFocusOffset = new Vector3(-0.08f, 1.02f, -0.14f);
+                    _targetYaw = -8f;
+                    _targetPitch = 74f;
                     _targetDistance = 3.55f;
                     break;
 
-                case CameraPreset.TargetRange:
-                    // Wide elevated range angle watching full ballistic arc, ruler & target cups!
-                    _targetFocus = new Vector3(4.1f, 0.86f, 0.0f);
-                    _targetYaw = 24f;
-                    _targetPitch = 24f;
-                    _targetDistance = 9.6f;
+                case CameraPreset.Photo1BaffleSide:
+                    // Directly matches Photo 1 (20261211_152453.jpg): looking from -Z toward +Z (firing direction goes away from camera!)
+                    _localFocusOffset = new Vector3(0.14f, 1.62f, 0.0f);
+                    _targetYaw = 0f;
+                    _targetPitch = 14f;
+                    _targetDistance = 4.55f;
+                    break;
+
+                case CameraPreset.Photo3SpringSide:
+                    // Directly matches Photo 3: looking from +Z (firing exit side) at twin red beams, coil spring, spoked wheel & black rod!
+                    _localFocusOffset = new Vector3(0.14f, 1.60f, 0.0f);
+                    _targetYaw = 180f;
+                    _targetPitch = 14f;
+                    _targetDistance = 4.55f;
+                    break;
+
+                case CameraPreset.Photo2RearMotors:
+                    // Directly matches Photo 2: looking from -X at vertical & horizontal TT motors, zip tie, worm gear & horizontal 40T gears!
+                    _localFocusOffset = new Vector3(0.06f, 1.56f, 0.0f);
+                    _targetYaw = 72f;
+                    _targetPitch = 17f;
+                    _targetDistance = 4.45f;
                     break;
             }
 
             if (instant)
             {
-                _currentFocus = _targetFocus;
+                _currentLocalOffset = _localFocusOffset;
                 _currentYaw = _targetYaw;
                 _currentPitch = _targetPitch;
                 _currentDistance = _targetDistance;
@@ -120,26 +114,15 @@ namespace LauncherSim
             }
         }
 
-        private void Update()
+        private void LateUpdate()
         {
             float dt = Time.unscaledDeltaTime;
             if (dt <= 0f) return;
 
-            if (_idleOrbitMode)
-            {
-                // Title screen gentle 5 deg/s idle orbit framing centerpiece cleanly in center-right
-                _targetFocus = new Vector3(0.32f, 1.04f, 0.0f);
-                _targetPitch = 18f;
-                _targetDistance = 4.75f;
-                _targetYaw += 5.0f * dt;
-            }
-            else
-            {
-                HandlePointerAndKeyboardInput(dt);
-            }
+            HandlePointerInput();
 
             float blend = 1f - Mathf.Exp(-smoothRate * dt);
-            _currentFocus = Vector3.Lerp(_currentFocus, _targetFocus, blend);
+            _currentLocalOffset = Vector3.Lerp(_currentLocalOffset, _localFocusOffset, blend);
             _currentYaw = Mathf.LerpAngle(_currentYaw, _targetYaw, blend);
             _currentPitch = Mathf.Lerp(_currentPitch, _targetPitch, blend);
             _currentDistance = Mathf.Lerp(_currentDistance, _targetDistance, blend);
@@ -147,91 +130,68 @@ namespace LauncherSim
             ApplyTransformToRig();
         }
 
-        private void HandlePointerAndKeyboardInput(float dt)
+        private void HandlePointerInput()
         {
             Mouse mouse = Mouse.current;
-            Keyboard kb = Keyboard.current;
+            if (mouse == null) return;
 
             bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
 
-            if (mouse != null)
+            bool rDown = mouse.rightButton.wasPressedThisFrame;
+            bool lDown = mouse.leftButton.wasPressedThisFrame;
+            bool mDown = mouse.middleButton.wasPressedThisFrame;
+
+            if (!overUi && (rDown || lDown)) _isDraggingOrbit = true;
+            if (!mouse.rightButton.isPressed && !mouse.leftButton.isPressed) _isDraggingOrbit = false;
+
+            if (!overUi && mDown) _isDraggingPan = true;
+            if (!mouse.middleButton.isPressed) _isDraggingPan = false;
+
+            Vector2 delta = mouse.delta.ReadValue();
+            if (_isDraggingOrbit)
             {
-                bool rDown = mouse.rightButton.wasPressedThisFrame;
-                bool lDown = mouse.leftButton.wasPressedThisFrame;
-                bool mDown = mouse.middleButton.wasPressedThisFrame;
-
-                if (!overUi && (rDown || lDown))
-                    _isDraggingOrbit = true;
-                if (!mouse.rightButton.isPressed && !mouse.leftButton.isPressed)
-                    _isDraggingOrbit = false;
-
-                if (!overUi && mDown)
-                    _isDraggingPan = true;
-                if (!mouse.middleButton.isPressed)
-                    _isDraggingPan = false;
-
-                Vector2 delta = mouse.delta.ReadValue();
-                if (_isDraggingOrbit)
-                {
-                    _targetYaw += delta.x * 0.28f;
-                    _targetPitch = Mathf.Clamp(_targetPitch - delta.y * 0.24f, minPitch, maxPitch);
-                }
-
-                if (_isDraggingPan && cinemachineCamera != null)
-                {
-                    Transform t = cinemachineCamera.transform;
-                    float panScale = _currentDistance * 0.0014f;
-                    _targetFocus -= t.right * (delta.x * panScale);
-                    _targetFocus -= t.up * (delta.y * panScale);
-                    ClampFocus();
-                }
-
-                if (!overUi)
-                {
-                    float scrollY = mouse.scroll.ReadValue().y;
-                    if (Mathf.Abs(scrollY) > 0.01f)
-                    {
-                        float step = Mathf.Sign(scrollY) * Mathf.Max(0.32f, _targetDistance * 0.12f);
-                        _targetDistance = Mathf.Clamp(_targetDistance - step, minDistance, maxDistance);
-                    }
-                }
+                _targetYaw += delta.x * 0.28f;
+                _targetPitch = Mathf.Clamp(_targetPitch - delta.y * 0.24f, minPitch, maxPitch);
             }
 
-            // WASD / Arrow smooth pan
-            if (kb != null && cinemachineCamera != null)
+            if (_isDraggingPan && cinemachineCamera != null)
             {
-                Vector2 move = Vector2.zero;
-                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) move.y += 1f;
-                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) move.y -= 1f;
-                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) move.x += 1f;
-                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) move.x -= 1f;
+                Transform t = cinemachineCamera.transform;
+                float panScale = _currentDistance * 0.0014f;
+                Vector3 worldDelta = -t.right * (delta.x * panScale) - t.up * (delta.y * panScale);
+                if (followTarget != null)
+                    _localFocusOffset += followTarget.InverseTransformVector(worldDelta);
+                else
+                    _localFocusOffset += worldDelta;
 
-                if (move.sqrMagnitude > 0.01f)
+                _localFocusOffset.x = Mathf.Clamp(_localFocusOffset.x, -2.5f, 2.5f);
+                _localFocusOffset.y = Mathf.Clamp(_localFocusOffset.y, 0.35f, 3.2f);
+                _localFocusOffset.z = Mathf.Clamp(_localFocusOffset.z, -2.5f, 2.5f);
+            }
+
+            if (!overUi)
+            {
+                float scrollY = mouse.scroll.ReadValue().y;
+                if (Mathf.Abs(scrollY) > 0.01f)
                 {
-                    Vector3 fwd = Vector3.ProjectOnPlane(cinemachineCamera.transform.forward, Vector3.up).normalized;
-                    Vector3 right = Vector3.ProjectOnPlane(cinemachineCamera.transform.right, Vector3.up).normalized;
-                    float panSpeed = Mathf.Max(2.2f, _currentDistance * 0.55f);
-                    _targetFocus += (fwd * move.y + right * move.x).normalized * (panSpeed * dt);
-                    ClampFocus();
+                    float step = Mathf.Sign(scrollY) * Mathf.Max(0.28f, _targetDistance * 0.12f);
+                    _targetDistance = Mathf.Clamp(_targetDistance - step, minDistance, maxDistance);
                 }
             }
-        }
-
-        private void ClampFocus()
-        {
-            _targetFocus.x = Mathf.Clamp(_targetFocus.x, -1.8f, 9.2f);
-            _targetFocus.y = Mathf.Clamp(_targetFocus.y, 0.25f, 3.2f);
-            _targetFocus.z = Mathf.Clamp(_targetFocus.z, -3.5f, 3.5f);
         }
 
         private void ApplyTransformToRig()
         {
             Transform targetTransform = cinemachineCamera != null ? cinemachineCamera.transform : transform;
-            // Yaw = 0 faces +Z from -Z (matching Photo 1 directly!)
-            Quaternion orbitRot = Quaternion.Euler(_currentPitch, _currentYaw, 0f);
+            Vector3 pivotWorld = followTarget != null
+                ? followTarget.TransformPoint(_currentLocalOffset)
+                : _currentLocalOffset;
+
+            float baseRobotYaw = followTarget != null ? followTarget.eulerAngles.y : 0f;
+            Quaternion orbitRot = Quaternion.Euler(_currentPitch, baseRobotYaw + _currentYaw, 0f);
             Vector3 offset = orbitRot * new Vector3(0f, 0f, -_currentDistance);
-            targetTransform.position = _currentFocus + offset;
-            targetTransform.LookAt(_currentFocus, Vector3.up);
+            targetTransform.position = pivotWorld + offset;
+            targetTransform.LookAt(pivotWorld, Vector3.up);
         }
     }
 }
