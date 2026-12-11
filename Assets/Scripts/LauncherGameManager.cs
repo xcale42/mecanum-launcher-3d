@@ -60,7 +60,7 @@ namespace LauncherSim
         private void Awake()
         {
             Time.fixedDeltaTime = _baseFixedDeltaTime;
-            Physics.gravity = new Vector3(0f, -34f, 0f);
+            Physics.gravity = new Vector3(0f, -45f, 0f);
         }
 
         private void OnEnable()

@@ -1,15 +1,17 @@
 using System.Collections;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace LauncherSim
 {
     /// <summary>
-    /// Clean Engineering Mechanism Demonstrator UI (NO game/score clutter).
-    /// Controls Attack (Lower compound-bow eccentric 40T cam) & Defense (Upper 4-bar parallelogram shield)
-    /// separately, plus Team 14 Mecanum 4-wheel omnidirectional chassis drive & live RPM telemetry.
+    /// Ultra-clean, minimal Engineering Demonstrator HUD (leaves >88% of viewport unobstructed!).
+    ///   - Top-Left: compact 3-line status & telemetry pill (Mode, Cam/Shield, Spring bar, Ball/LDR, 4-wheel RPM)
+    ///   - Top-Center: slim 5-camera preset strip (F1–F5)
+    ///   - Top-Right: 3 slim utility pills (Slow-Mo, X-Ray, Settings)
+    ///   - Bottom-Center: single streamlined action dock (Attack/Defense toggle + Fire/Loop/Refill/Oscillate)
+    ///   - Esc Modal: Audio sliders + Tension/LDR/Chassis Lock/Reset/Fullscreen/Quit
     /// </summary>
     public class LauncherUIController : MonoBehaviour
     {
@@ -25,36 +27,24 @@ namespace LauncherSim
         [SerializeField] private CanvasGroup pauseGroup;
         [SerializeField] private Image fadeOverlay;
 
-        [Header("Top-Left Mechanism Telemetry")]
-        [SerializeField] private TextMeshProUGUI modeBadgeText;
-        [SerializeField] private TextMeshProUGUI camTelemetryText;
-        [SerializeField] private TextMeshProUGUI ldrStatusText;
-        [SerializeField] private TextMeshProUGUI hopperStatusText;
+        [Header("Top-Left Compact Telemetry Pill")]
+        [SerializeField] private TextMeshProUGUI statusLine1Text;
+        [SerializeField] private TextMeshProUGUI statusLine2Text;
         [SerializeField] private Image springBarFill;
-        [SerializeField] private TextMeshProUGUI springPctText;
         [SerializeField] private TextMeshProUGUI wheelRpmText;
 
-        [Header("Top-Right View & Sim Toolbar")]
+        [Header("Top-Center Camera Strip (F1-F5)")]
+        [SerializeField] private Button[] cameraPresetButtons;
+        [SerializeField] private Image[] cameraPresetBgs;
+
+        [Header("Top-Right Compact Utility Pills")]
         [SerializeField] private Button slowMoButton;
         [SerializeField] private TextMeshProUGUI slowMoLabel;
         [SerializeField] private Button cutawayButton;
         [SerializeField] private Image cutawayBg;
-        [SerializeField] private Button lockChassisButton;
-        [SerializeField] private Image lockChassisBg;
-        [SerializeField] private Button resetPoseButton;
         [SerializeField] private Button pauseOpenButton;
 
-        [Header("Bottom-Left Camera Presets & Mecanum Pad")]
-        [SerializeField] private Button[] cameraPresetButtons;
-        [SerializeField] private Image[] cameraPresetBgs;
-        [SerializeField] private Button driveFwdBtn;
-        [SerializeField] private Button driveBackBtn;
-        [SerializeField] private Button driveLeftBtn;
-        [SerializeField] private Button driveRightBtn;
-        [SerializeField] private Button driveRotLBtn;
-        [SerializeField] private Button driveRotRBtn;
-
-        [Header("Bottom-Right Attack & Defense Mechanism Dock")]
+        [Header("Bottom-Center Streamlined Action Dock")]
         [SerializeField] private Button modeAttackBtn;
         [SerializeField] private Image modeAttackBg;
         [SerializeField] private Button modeDefenseBtn;
@@ -62,17 +52,18 @@ namespace LauncherSim
         [SerializeField] private Button fireSingleBtn;
         [SerializeField] private Button fireLoopBtn;
         [SerializeField] private Image fireLoopBg;
-        [SerializeField] private Button ldrAutoBtn;
-        [SerializeField] private Image ldrAutoBg;
         [SerializeField] private Button refillBtn;
         [SerializeField] private Button defendToggleBtn;
         [SerializeField] private Image defendToggleBg;
-        [SerializeField] private Button manualLowerBtn;
-        [SerializeField] private Button manualUpperBtn;
+        [SerializeField] private Button resetPoseBtn;
+
+        [Header("Settings / Pause Modal (Esc)")]
+        [SerializeField] private Button ldrAutoBtn;
+        [SerializeField] private Image ldrAutoBg;
+        [SerializeField] private Button lockChassisBtn;
+        [SerializeField] private Image lockChassisBg;
         [SerializeField] private Slider powerSlider;
         [SerializeField] private TextMeshProUGUI powerLabel;
-
-        [Header("Pause / Settings Modal")]
         [SerializeField] private Button resumeButton;
         [SerializeField] private Button resetAllButton;
         [SerializeField] private Button fullscreenButton;
@@ -84,11 +75,6 @@ namespace LauncherSim
         private float _displayedSpring;
         private Coroutine _fadeRoutine;
 
-        private bool _holdFwd, _holdBack, _holdLeft, _holdRight, _holdRotL, _holdRotR;
-        private bool _holdManualLower, _holdManualUpper;
-        private bool _hadUiDrive;
-        private bool _hadUiManual;
-
         public void BindReferences(
             LauncherGameManager gm,
             LauncherMechanism mech,
@@ -98,24 +84,18 @@ namespace LauncherSim
             CanvasGroup hudGrp,
             CanvasGroup pauseGrp,
             Image fadeImg,
-            TextMeshProUGUI modeBadge,
-            TextMeshProUGUI camTelem,
-            TextMeshProUGUI ldrTxt,
-            TextMeshProUGUI hopperTxt,
+            TextMeshProUGUI line1,
+            TextMeshProUGUI line2,
             Image springFill,
-            TextMeshProUGUI springPct,
             TextMeshProUGUI wheelRpm,
+            Button[] camBtns, Image[] camBgs,
             Button slowBtn, TextMeshProUGUI slowLbl,
             Button cutBtn, Image cutBg,
-            Button lockBtn, Image lockBg,
-            Button resetBtn, Button pauseBtn,
-            Button[] camBtns, Image[] camBgs,
-            Button dFwd, Button dBack, Button dLeft, Button dRight, Button dRotL, Button dRotR,
+            Button pauseBtn,
             Button mAtkBtn, Image mAtkBg, Button mDefBtn, Image mDefBg,
             Button fSingle, Button fLoop, Image fLoopBg,
-            Button ldrBtn, Image ldrBg, Button refBtn,
-            Button defBtn, Image defBg,
-            Button mLow, Button mUp,
+            Button refBtn, Button defBtn, Image defBg, Button resetBtn,
+            Button ldrBtn, Image ldrBg, Button lockBtn, Image lockBg,
             Slider pwrSl, TextMeshProUGUI pwrLbl,
             Button resBtn, Button resAllBtn, Button fsBtn, Button qBtn,
             Slider masterSl, Slider sfxSl, Slider ambSl)
@@ -130,31 +110,19 @@ namespace LauncherSim
             pauseGroup = pauseGrp;
             fadeOverlay = fadeImg;
 
-            modeBadgeText = modeBadge;
-            camTelemetryText = camTelem;
-            ldrStatusText = ldrTxt;
-            hopperStatusText = hopperTxt;
+            statusLine1Text = line1;
+            statusLine2Text = line2;
             springBarFill = springFill;
-            springPctText = springPct;
             wheelRpmText = wheelRpm;
+
+            cameraPresetButtons = camBtns;
+            cameraPresetBgs = camBgs;
 
             slowMoButton = slowBtn;
             slowMoLabel = slowLbl;
             cutawayButton = cutBtn;
             cutawayBg = cutBg;
-            lockChassisButton = lockBtn;
-            lockChassisBg = lockBg;
-            resetPoseButton = resetBtn;
             pauseOpenButton = pauseBtn;
-
-            cameraPresetButtons = camBtns;
-            cameraPresetBgs = camBgs;
-            driveFwdBtn = dFwd;
-            driveBackBtn = dBack;
-            driveLeftBtn = dLeft;
-            driveRightBtn = dRight;
-            driveRotLBtn = dRotL;
-            driveRotRBtn = dRotR;
 
             modeAttackBtn = mAtkBtn;
             modeAttackBg = mAtkBg;
@@ -163,13 +131,15 @@ namespace LauncherSim
             fireSingleBtn = fSingle;
             fireLoopBtn = fLoop;
             fireLoopBg = fLoopBg;
-            ldrAutoBtn = ldrBtn;
-            ldrAutoBg = ldrBg;
             refillBtn = refBtn;
             defendToggleBtn = defBtn;
             defendToggleBg = defBg;
-            manualLowerBtn = mLow;
-            manualUpperBtn = mUp;
+            resetPoseBtn = resetBtn;
+
+            ldrAutoBtn = ldrBtn;
+            ldrAutoBg = ldrBg;
+            lockChassisBtn = lockBtn;
+            lockChassisBg = lockBg;
             powerSlider = pwrSl;
             powerLabel = pwrLbl;
 
@@ -244,13 +214,6 @@ namespace LauncherSim
                     if (mechanism != null) mechanism.SetContinuousFire(!mechanism.ContinuousFireEnabled);
                 });
 
-            if (ldrAutoBtn != null)
-                ldrAutoBtn.onClick.AddListener(() =>
-                {
-                    if (audioController != null) audioController.PlayUiClick();
-                    if (mechanism != null) mechanism.SetLdrAutoFire(!mechanism.LdrAutoFireEnabled);
-                });
-
             if (refillBtn != null)
                 refillBtn.onClick.AddListener(() => { if (mechanism != null) mechanism.RefillMagazine(); });
 
@@ -260,6 +223,9 @@ namespace LauncherSim
                     if (audioController != null) audioController.PlayUiClick();
                     if (mechanism != null) mechanism.SetDefenseOscillating(!mechanism.DefenseOscillating);
                 });
+
+            if (resetPoseBtn != null)
+                resetPoseBtn.onClick.AddListener(() => { if (gameManager != null) gameManager.ResetRobotPose(); });
 
             if (slowMoButton != null)
                 slowMoButton.onClick.AddListener(() => { if (gameManager != null) gameManager.CycleSimSpeed(); });
@@ -271,12 +237,6 @@ namespace LauncherSim
                     if (mechanism != null) mechanism.SetCutaway(!mechanism.CutawayEnabled);
                 });
 
-            if (lockChassisButton != null)
-                lockChassisButton.onClick.AddListener(() => { if (gameManager != null) gameManager.ToggleChassisLock(); });
-
-            if (resetPoseButton != null)
-                resetPoseButton.onClick.AddListener(() => { if (gameManager != null) gameManager.ResetRobotPose(); });
-
             if (pauseOpenButton != null)
                 pauseOpenButton.onClick.AddListener(() =>
                 {
@@ -284,21 +244,22 @@ namespace LauncherSim
                     if (gameManager != null) gameManager.SetState(GameState.Paused);
                 });
 
+            if (ldrAutoBtn != null)
+                ldrAutoBtn.onClick.AddListener(() =>
+                {
+                    if (audioController != null) audioController.PlayUiClick();
+                    if (mechanism != null) mechanism.SetLdrAutoFire(!mechanism.LdrAutoFireEnabled);
+                });
+
+            if (lockChassisBtn != null)
+                lockChassisBtn.onClick.AddListener(() => { if (gameManager != null) gameManager.ToggleChassisLock(); });
+
             if (powerSlider != null)
                 powerSlider.onValueChanged.AddListener(v =>
                 {
                     if (mechanism != null) mechanism.SetLaunchPower(v);
                     UpdatePowerLabel(v);
                 });
-
-            WireHold(driveFwdBtn, d => _holdFwd = d);
-            WireHold(driveBackBtn, d => _holdBack = d);
-            WireHold(driveLeftBtn, d => _holdLeft = d);
-            WireHold(driveRightBtn, d => _holdRight = d);
-            WireHold(driveRotLBtn, d => _holdRotL = d);
-            WireHold(driveRotRBtn, d => _holdRotR = d);
-            WireHold(manualLowerBtn, d => _holdManualLower = d);
-            WireHold(manualUpperBtn, d => _holdManualUpper = d);
 
             if (cameraPresetButtons != null)
             {
@@ -341,85 +302,48 @@ namespace LauncherSim
                 ambientVolSlider.onValueChanged.AddListener(v => { if (audioController != null) audioController.SetAmbientVolume(v); });
         }
 
-        private static void WireHold(Button btn, System.Action<bool> cb)
-        {
-            if (btn == null) return;
-            var trig = btn.gameObject.GetComponent<EventTrigger>();
-            if (trig == null) trig = btn.gameObject.AddComponent<EventTrigger>();
-
-            var down = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
-            down.callback.AddListener(_ => cb(true));
-            trig.triggers.Add(down);
-
-            var up = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
-            up.callback.AddListener(_ => cb(false));
-            trig.triggers.Add(up);
-
-            var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
-            exit.callback.AddListener(_ => cb(false));
-            trig.triggers.Add(exit);
-        }
-
         private void Update()
         {
             float udt = Time.unscaledDeltaTime;
 
-            if (gameManager != null)
-            {
-                float x = (_holdRight ? 1f : 0f) - (_holdLeft ? 1f : 0f);
-                float y = (_holdFwd ? 1f : 0f) - (_holdBack ? 1f : 0f);
-                float r = (_holdRotR ? 1f : 0f) - (_holdRotL ? 1f : 0f);
-                bool anyDrive = Mathf.Abs(x) > 0f || Mathf.Abs(y) > 0f || Mathf.Abs(r) > 0f;
-                if (anyDrive || _hadUiDrive)
-                {
-                    gameManager.SetUiDrive(x, y, r);
-                    _hadUiDrive = anyDrive;
-                }
-
-                float ml = _holdManualLower ? 1f : 0f;
-                float mu = _holdManualUpper ? 1f : 0f;
-                bool anyMan = ml > 0f || mu > 0f;
-                if (anyMan || _hadUiManual)
-                {
-                    gameManager.SetUiManualMotors(ml, mu);
-                    _hadUiManual = anyMan;
-                }
-            }
-
             if (mechanism != null)
             {
+                bool isAtk = mechanism.Mode == RobotOperationMode.Attack;
                 float targetSpring = Mathf.Clamp01(mechanism.SpringStretch01);
-                _displayedSpring = Mathf.MoveTowards(_displayedSpring, targetSpring, udt * 6f);
+                _displayedSpring = Mathf.MoveTowards(_displayedSpring, targetSpring, udt * 10f);
                 if (springBarFill != null)
                 {
-                    springBarFill.fillAmount = _displayedSpring;
-                    springBarFill.color = Color.Lerp(LauncherPalette.AccentAmber, LauncherPalette.UiFireHover, _displayedSpring);
-                }
-                if (springPctText != null)
-                    springPctText.text = $"{Mathf.RoundToInt(_displayedSpring * 100f)}%";
-
-                if (camTelemetryText != null)
-                    camTelemetryText.text = $"40T 偏心輪 {mechanism.CamAngleDeg:000}°  |  擋板位移 {mechanism.ShieldLiftCm:+0.0;-0.0;0.0} cm";
-
-                if (hopperStatusText != null)
-                {
-                    if (mechanism.Mode == RobotOperationMode.Defense)
-                        hopperStatusText.text = "球桶：空倉（防守搖動中）";
+                    if (isAtk)
+                    {
+                        springBarFill.fillAmount = _displayedSpring;
+                        springBarFill.color = Color.Lerp(LauncherPalette.AccentAmber, LauncherPalette.UiFireHover, _displayedSpring);
+                    }
                     else
-                        hopperStatusText.text = $"球桶：{mechanism.MagazineCount} / {mechanism.MaxMagazineCapacity} 顆  |  {(mechanism.ChamberHasBall ? "發射位已入球" : "等待補球")}";
+                    {
+                        springBarFill.fillAmount = Mathf.InverseLerp(-2.0f, 2.0f, mechanism.ShieldLiftCm);
+                        springBarFill.color = LauncherPalette.TargetTeal;
+                    }
+                }
+                if (statusLine1Text != null)
+                {
+                    statusLine1Text.text = isAtk
+                        ? $"攻擊 · 40T {mechanism.CamAngleDeg:000}° · 拉簧 {Mathf.RoundToInt(_displayedSpring * 100f)}%"
+                        : $"防守 · 四連桿位移 {mechanism.ShieldLiftCm:+0.0;-0.0;0.0} cm";
+                    statusLine1Text.color = isAtk ? LauncherPalette.AccentAmber : LauncherPalette.TargetTeal;
                 }
 
-                if (ldrStatusText != null)
+                if (statusLine2Text != null)
                 {
-                    bool hit = mechanism.LdrBallDetected;
-                    ldrStatusText.text = hit ? "LDR (GPIO34)：遮光偵測到球" : "LDR (GPIO34)：無遮擋";
-                    ldrStatusText.color = hit ? LauncherPalette.UiReadyGreen : LauncherPalette.UiTextSecondary;
+                    if (!isAtk)
+                        statusLine2Text.text = "球桶：空倉搖動  |  LDR：無遮擋";
+                    else
+                        statusLine2Text.text = $"球桶：{mechanism.MagazineCount} 顆  |  {(mechanism.ChamberHasBall ? "發射位已入球" : "補球中")}  |  LDR {(mechanism.LdrBallDetected ? "有球" : "空")}";
                 }
             }
 
             if (chassis != null && wheelRpmText != null)
             {
-                wheelRpmText.text = $"麥克納姆輪 RPM  FL {chassis.RpmFL:+00;-00; 00}  FR {chassis.RpmFR:+00;-00; 00}  RL {chassis.RpmRL:+00;-00; 00}  RR {chassis.RpmRR:+00;-00; 00}";
+                wheelRpmText.text = $"麥克納姆 RPM  FL {chassis.RpmFL:+00;-00; 00}  FR {chassis.RpmFR:+00;-00; 00}  RL {chassis.RpmRL:+00;-00; 00}  RR {chassis.RpmRR:+00;-00; 00}";
             }
         }
 
@@ -428,34 +352,25 @@ namespace LauncherSim
             if (mechanism != null)
             {
                 bool isAtk = mechanism.Mode == RobotOperationMode.Attack;
-                if (modeBadgeText != null)
-                {
-                    modeBadgeText.text = isAtk ? "目前模式：攻擊（偏心輪蓄力彈射）" : "目前模式：防守（空倉平行四邊形上下搖動）";
-                    modeBadgeText.color = isAtk ? LauncherPalette.AccentAmber : LauncherPalette.TargetTeal;
-                }
                 if (modeAttackBg != null)
                     modeAttackBg.color = isAtk ? LauncherPalette.UiFireNormal : LauncherPalette.UiButtonNormal;
                 if (modeDefenseBg != null)
                     modeDefenseBg.color = !isAtk ? LauncherPalette.UiFeedNormal : LauncherPalette.UiButtonNormal;
                 if (fireLoopBg != null)
                     fireLoopBg.color = mechanism.ContinuousFireEnabled ? LauncherPalette.UiButtonActive : LauncherPalette.UiButtonNormal;
-                if (ldrAutoBg != null)
-                    ldrAutoBg.color = mechanism.LdrAutoFireEnabled ? LauncherPalette.UiAutoNormal : LauncherPalette.UiButtonNormal;
                 if (defendToggleBg != null)
                     defendToggleBg.color = mechanism.DefenseOscillating ? LauncherPalette.UiFeedHover : LauncherPalette.UiButtonNormal;
                 if (cutawayBg != null)
                     cutawayBg.color = mechanism.CutawayEnabled ? LauncherPalette.UiButtonActive : LauncherPalette.UiButtonNormal;
+                if (ldrAutoBg != null)
+                    ldrAutoBg.color = mechanism.LdrAutoFireEnabled ? LauncherPalette.UiAutoNormal : LauncherPalette.UiButtonNormal;
             }
 
             if (gameManager != null && slowMoLabel != null)
-            {
-                slowMoLabel.text = $"慢動作 {gameManager.SimSpeed:0.##}x [T]";
-            }
+                slowMoLabel.text = $"{gameManager.SimSpeed:0.##}x [T]";
 
             if (chassis != null && lockChassisBg != null)
-            {
                 lockChassisBg.color = chassis.ChassisLocked ? LauncherPalette.UiButtonActive : LauncherPalette.UiButtonNormal;
-            }
 
             if (cameraController != null && cameraPresetBgs != null)
             {
@@ -485,10 +400,10 @@ namespace LauncherSim
             if (fadeOverlay != null)
             {
                 fadeOverlay.raycastTarget = true;
-                yield return EaseUtility.Tween(0.12f, u =>
+                yield return EaseUtility.Tween(0.10f, u =>
                 {
                     Color c = LauncherPalette.UiFadeOverlay;
-                    c.a = u * 0.55f;
+                    c.a = u * 0.48f;
                     fadeOverlay.color = c;
                 }, EaseUtility.OutCubic, unscaled: true);
             }
@@ -498,10 +413,10 @@ namespace LauncherSim
 
             if (fadeOverlay != null)
             {
-                yield return EaseUtility.Tween(0.14f, u =>
+                yield return EaseUtility.Tween(0.12f, u =>
                 {
                     Color c = LauncherPalette.UiFadeOverlay;
-                    c.a = (1f - u) * 0.55f;
+                    c.a = (1f - u) * 0.48f;
                     fadeOverlay.color = c;
                 }, EaseUtility.OutCubic, unscaled: true);
                 fadeOverlay.raycastTarget = false;
