@@ -72,11 +72,11 @@ namespace LauncherSim
                     break;
 
                 case CameraPreset.TopDownEccentricCam:
-                    // Directly matches user's hand-drawn diagram (未命名.png): top-down view of horizontal 40T eccentric cam, rod & spring!
-                    _localFocusOffset = new Vector3(-0.08f, 1.02f, -0.14f);
-                    _targetYaw = -8f;
-                    _targetPitch = 74f;
-                    _targetDistance = 3.55f;
+                    // Unobstructed angled-top close-up peeking cleanly under the blue shield (matches photo 1 & sample.blend!)
+                    _localFocusOffset = new Vector3(0.05f, 1.00f, -0.14f);
+                    _targetYaw = -12f;
+                    _targetPitch = 40f;
+                    _targetDistance = 2.05f;
                     break;
 
                 case CameraPreset.Photo1BaffleSide:

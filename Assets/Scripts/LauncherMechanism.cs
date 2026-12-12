@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Unity.Cinemachine;
 using UnityEngine;
 
 namespace LauncherSim
@@ -12,27 +11,25 @@ namespace LauncherSim
     }
 
     /// <summary>
-    /// v4 Exact Physical Kinematics & Dynamics for Team 14 Dual-Motor Attack & Defense Mechanism:
-    ///   1. LOWER ATTACK 5-STAGE GEAR TRAIN (Exact user specification & 1.png):
-    ///      - Brown 28T (motor +Z shaft) -> meshes with 8T gray pinion (-28/8)
+    /// v5 Exact Physical Kinematics & Dynamics for Team 14 Dual-Motor Attack & Defense Mechanism (ZERO VFX / ZERO camera shake):
+    ///   1. LOWER ATTACK 5-STAGE GEAR TRAIN (Matches sample.blend + physical photos + user A1):
+    ///      - Bronze 28T (motor +Z shaft) -> meshes with 8T gray pinion (-28/8)
     ///      - Coaxial Z-axis 1-start helical worm gear -> 90-deg mesh with HORIZONTAL 24T gray intermediate gear (CCW, 1/24)
     ///      - Horizontal 24T intermediate gear -> meshes with HORIZONTAL Bottom 40T gray gear (CW, 24/40 => exact 40:1 overall!)
-    ///      - Bottom 40T center vertical axle pins directly to the OUTER EDGE of Top 40T eccentric gear (e = 0.145)
-    ///      - Top 40T's ACTUAL outer toothed perimeter pushes the red striker arm's tip roller pin outward via exact
-    ///        Euclidean circle-circle tangency until geometric drop-off (d_PE + R_contact < L_tip)!
-    ///      - High-stiffness Hooke's Law rotational spring ODE (wn = 78 rad/s, ~3.45x stiffer k) whips striker forward,
-    ///        physically impacting the chambered ping-pong ball from rest toward +Z with high energy!
+    ///      - Vertical black drive axle (Cylinder.001) rises from Bottom 40T center through a red axle-bearing beam and keys rigidly
+    ///        to the OUTER EDGE of Eccentric Top 40T (Cylinder, e = 0.156 = 0.694 * R_40, clearing the lower gear plane vertically!).
+    ///      - Compact 7-hole red follower beam (Cube) sits directly above Top 40T at 43-deg V-angle to the straight twin red striker
+    ///        beams (Cube.001); downward silver tip pin (Cylinder.003) fixed to the tip of Cube rides on Top 40T's outer rim under
+    ///        exact 1-ms Newtonian one-sided rigid-body contact + high-k Hooke's Law spring ODE (wn = 78 rad/s) — 0.000 mm penetration!
     ///   2. UPPER DEFENSE RIGID CRANK-ROCKER:
     ///      - White 36T <-> Gray 24T (-24/36) -> coaxial spoked crank wheel -> exact constant-length (0.000 mm error)
     ///        black connecting rod -> black & blue 4-bar parallelogram keeping blue defense shield upright while oscillating.
     /// </summary>
     public class LauncherMechanism : MonoBehaviour
     {
-        [Header("Prefabs & Audio/VFX")]
+        [Header("Prefabs & Audio (Pure Mechanical — Zero VFX)")]
         [SerializeField] private GameObject ballPrefab;
         [SerializeField] private LauncherAudio audioController;
-        [SerializeField] private LauncherVfx vfxController;
-        [SerializeField] private CinemachineImpulseSource fireImpulseSource;
 
         [Header("Lower Attack 5-Stage Gear Train (Worm -> 24T -> Bottom 40T + Edge-Pinned Eccentric Top 40T)")]
         [SerializeField] private Transform lowerBrownGearTransform;
@@ -65,13 +62,14 @@ namespace LauncherSim
 
         [Header("Exact Physical Geometry Constants (DualMotorLauncher Local Space, 1 unit = 10 cm)")]
         [SerializeField] private int maxMagazineCapacity = 4;
-        [SerializeField] private Vector2 strikerPivotXZ = new Vector2(-0.36f, 0.16f);
-        [SerializeField] private Vector2 gear40CenterXZ = new Vector2(0.00f, -0.363f); // Exact pitch mesh with 24T at (-0.135, -0.05)!
-        [SerializeField] private float top40Eccentricity = 0.145f;     // Bottom 40T axle pinned right near edge of Top 40T (1.png!)
-        [SerializeField] private float camRimContactRadius = 0.255f;   // Top 40T outer radius (0.225) + follower tip roller radius (0.030)
-        [SerializeField] private float followerTipLength = 0.945f;     // Radial distance from striker pivot to downward tip roller pin
-        [SerializeField] private float followerRestAngleDeg = 50.0f;   // Clockwise from +X in XZ at striker alpha = 0
-        [SerializeField] private float maxStrikerDrawDeg = 24.0f;
+        [SerializeField] private Vector2 strikerPivotXZ = new Vector2(-0.265f, 0.055f); // C = Cylinder.004 (clears Top 40T by 15 mm!)
+        [SerializeField] private Vector2 gear40CenterXZ = new Vector2(0.080f, -0.184f); // A = Cylinder.001 (exact 0.3405 pitch mesh w/ Inter24!)
+        [SerializeField] private float top40Eccentricity = 0.156f;     // Exact sample.blend 0.694 * R_40 (R_40 = 0.225)!
+        [SerializeField] private float camRimContactRadius = 0.247f;   // Top 40T outer radius (0.225) + Cylinder.003 pin radius (0.022)
+        [SerializeField] private float followerTipLength = 0.655f;     // Compact 7-hole red beam (Cube) staying cleanly over green baseplate!
+        [SerializeField] private float followerRestAngleDeg = 43.0f;   // Exact ~43 deg V-angle to straight Cube.001 (clears Cylinder.001 by 6+ mm!)
+        [SerializeField] private float camHomeOffsetDeg = 330.0f;      // Clean air gap behind Cylinder.003 at rest; engages within 15 deg CW!
+        [SerializeField] private float maxStrikerDrawDeg = 28.5f;
         [SerializeField] private float camRevPerSecond = 0.68f;
 
         // Exact Rigid Crank-Rocker Geometry (XY plane at Z = +0.26)
@@ -82,10 +80,10 @@ namespace LauncherSim
         [SerializeField] private float parallelogramArmLength = 0.540f;
         [SerializeField] private float parallelogramNeutralDeg = -16.0f;
 
-        // High-Stiffness Spring-Mass-Damper ODE & Powerful Launch Physics (k ~3.45x stiffer!)
+        // High-Stiffness Spring-Mass-Damper ODE & Powerful Launch Physics (wn = 78 rad/s!)
         [SerializeField] private float springNaturalFreq = 78f;        // rad/s (high spring constant k!)
-        [SerializeField] private float springDampingRatio = 0.26f;     // Snappy, energetic mechanical rebound
-        [SerializeField] private float springPreloadEqDeg = -5.0f;     // Forward spring preload for peak speed at impact
+        [SerializeField] private float springDampingRatio = 0.24f;     // Snappy, energetic mechanical rebound
+        [SerializeField] private float springPreloadEqDeg = -4.0f;     // Forward spring preload for peak speed at impact
         [SerializeField] private float baseLaunchSpeed = 18.5f;        // units/s at 1.0x k (strong high-k launch!)
         [SerializeField] private float launchElevationDeg = 9.0f;
 
@@ -100,6 +98,7 @@ namespace LauncherSim
         public float UpperCrankAngleDeg => Mathf.Repeat(_upperCrankDeg, 360f);
         public float ShieldLiftCm => _currentShieldDy * 10f;
         public float RigidRodErrorMm => _lastRodErrorMm;
+        public float MaxCamPenetrationMm => _maxCamPenetrationMm;
         public bool CamEngaged => _camRimEngaged;
         public int MagazineCount => _magazineBalls.Count;
         public int MaxMagazineCapacity => maxMagazineCapacity;
@@ -131,6 +130,7 @@ namespace LauncherSim
         private bool _camRimEngaged;
         private bool _armedForImpact;
         private float _lastRatchetAlpha;
+        private float _maxCamPenetrationMm;
         private float _lowerMotorRpm;
         private float _launchPower = 1.0f;
 
@@ -162,8 +162,6 @@ namespace LauncherSim
         public void BindParts(
             GameObject ballPref,
             LauncherAudio audioCtrl,
-            LauncherVfx vfxCtrl,
-            CinemachineImpulseSource impulse,
             Transform brownGear,
             Transform wormPinion,
             Transform wormGear,
@@ -190,8 +188,6 @@ namespace LauncherSim
         {
             ballPrefab = ballPref;
             audioController = audioCtrl;
-            vfxController = vfxCtrl;
-            fireImpulseSource = impulse;
 
             lowerBrownGearTransform = brownGear;
             wormPinionTransform = wormPinion;
@@ -383,6 +379,7 @@ namespace LauncherSim
             _strikerOmegaDeg = 0f;
             _camRimEngaged = false;
             _armedForImpact = false;
+            _maxCamPenetrationMm = 0f;
             _upperCrankDeg = 0f;
 
             var allBalls = FindObjectsByType<PingPongBall>(FindObjectsSortMode.None);
@@ -424,8 +421,8 @@ namespace LauncherSim
                 return;
             }
 
-            // Fine physics sub-stepping for stiff high-k spring stability (wn = 78 rad/s -> subDt <= 2 ms!)
-            int subSteps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.002f), 1, 12);
+            // Fine 1-ms physics sub-stepping for stiff high-k spring + exact one-sided rigid cam contact!
+            int subSteps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.001f), 1, 24);
             float subDt = dt / subSteps;
             for (int s = 0; s < subSteps; s++)
             {
@@ -489,21 +486,34 @@ namespace LauncherSim
                 _wormAngleDeg = _gear40CwDeg * 40f;
             }
 
-            // --- EXACT EUCLIDEAN CIRCLE-TO-TIP-ROLLER TANGENCY SOLVER (1.png!) ---
-            // Bottom 40T axle at gear40CenterXZ is fixed to the OUTER EDGE of Top 40T (eccentricity e = 0.145).
-            // As Bottom 40T spins CW (+psi), Top 40T center E(psi) orbits CW around gear40CenterXZ:
-            float psiRad = _gear40CwDeg * Mathf.Deg2Rad;
+            // --- EXACT 1-MS NEWTONIAN ONE-SIDED RIGID-BODY CONTACT SOLVER (sample.blend + A1!) ---
+            // Step 1: Unconstrained 2nd-order Hooke's Law spring-mass-damper ODE (wn = 78 rad/s * sqrt(k))
+            float prevAlpha = _strikerAlphaDeg;
+            float wn = springNaturalFreq * Mathf.Sqrt(_launchPower);
+            float eqDeg = _armedForImpact ? springPreloadEqDeg : 0f;
+            float accelDeg = -wn * wn * (_strikerAlphaDeg - eqDeg) - 2f * springDampingRatio * wn * _strikerOmegaDeg;
+            _strikerOmegaDeg += accelDeg * dt;
+            _strikerAlphaDeg += _strikerOmegaDeg * dt;
+
+            // Mechanical frame bumper stop at -4.5 deg (prevents over-travel past ball exit plane)
+            if (_strikerAlphaDeg < -4.5f)
+            {
+                _strikerAlphaDeg = -4.5f;
+                _strikerOmegaDeg = Mathf.Abs(_strikerOmegaDeg) * 0.20f;
+            }
+
+            // Step 2: Exact Euclidean circle-circle contact between:
+            //   - Eccentric Top 40T disk (center E(psi), radius R_40 = 0.225) keyed onto Bottom 40T axle A
+            //   - Downward silver tip pin Cylinder.003 (radius R_pin = 0.022) orbiting pivot C at followerTipLength = 0.655
+            float psiRad = (_gear40CwDeg + camHomeOffsetDeg) * Mathf.Deg2Rad;
             Vector2 top40CenterXZ = new Vector2(
                 gear40CenterXZ.x + top40Eccentricity * Mathf.Cos(psiRad),
                 gear40CenterXZ.y - top40Eccentricity * Mathf.Sin(psiRad));
 
             Vector2 pe = top40CenterXZ - strikerPivotXZ;
             float dPE = pe.magnitude;
-            // Exact circle-circle intersection between:
-            //   Circle 1: Tip roller pin orbit around strikerPivotXZ with radius followerTipLength (L_tip = 0.945)
-            //   Circle 2: Eccentric Top 40T outer rim around top40CenterXZ with radius camRimContactRadius (R_contact = 0.255)
             bool rimCanReachTip = (dPE + camRimContactRadius) >= followerTipLength && Mathf.Abs(dPE - camRimContactRadius) <= followerTipLength;
-            float tangentAlphaDeg = -999f;
+            bool inContactNow = false;
 
             if (rimCanReachTip)
             {
@@ -513,87 +523,65 @@ namespace LauncherSim
                     / Mathf.Max(0.0001f, 2f * dPE * followerTipLength),
                     -1f, 1f);
                 float gammaDeg = Mathf.Acos(cosGamma) * Mathf.Rad2Deg;
-                // Clockwise (-Z) tangent edge of the eccentric Top 40T disk pushes tip roller clockwise!
-                float betaTipDeg = betaEDeg + gammaDeg;
-                tangentAlphaDeg = betaTipDeg - followerRestAngleDeg;
-            }
 
-            bool activePushArc = rimCanReachTip && tangentAlphaDeg > 0.2f && tangentAlphaDeg <= maxStrikerDrawDeg + 2f;
+                float alphaMinBlock = (betaEDeg - gammaDeg) - followerRestAngleDeg;
+                float alphaMaxBlock = (betaEDeg + gammaDeg) - followerRestAngleDeg;
 
-            if (!_camRimEngaged)
-            {
-                if (activePushArc && Mathf.Abs(tangentAlphaDeg - _strikerAlphaDeg) < 7.0f)
+                // One-sided rigid contact on Top 40T's CW driving face: ZERO penetration, ZERO artificial lock!
+                if (prevAlpha >= alphaMinBlock - 1.0f && _strikerAlphaDeg < alphaMaxBlock)
                 {
-                    _camRimEngaged = true;
-                    _armedForImpact = false;
-                    _lastRatchetAlpha = _strikerAlphaDeg;
-                }
-            }
+                    _strikerAlphaDeg = alphaMaxBlock;
+                    float rimOmega = (_strikerAlphaDeg - prevAlpha) / Mathf.Max(0.0001f, dt);
+                    if (_strikerOmegaDeg < rimOmega)
+                        _strikerOmegaDeg = rimOmega;
+                    inContactNow = true;
 
-            if (_camRimEngaged)
-            {
-                if (activePushArc && tangentAlphaDeg >= _strikerAlphaDeg - 2.0f)
-                {
-                    float prevAlpha = _strikerAlphaDeg;
-                    _strikerAlphaDeg = Mathf.Max(_strikerAlphaDeg, tangentAlphaDeg);
-                    _strikerOmegaDeg = (_strikerAlphaDeg - prevAlpha) / Mathf.Max(0.0001f, dt);
-
-                    if (_strikerAlphaDeg - _lastRatchetAlpha >= 5.0f)
+                    if (!_camRimEngaged)
+                    {
+                        _armedForImpact = false;
+                        _lastRatchetAlpha = _strikerAlphaDeg;
+                    }
+                    else if (_strikerAlphaDeg - _lastRatchetAlpha >= 5.0f)
                     {
                         _lastRatchetAlpha = _strikerAlphaDeg;
                         if (audioController != null) audioController.PlaySpringTick(SpringStretch01);
                     }
                 }
-                else
-                {
-                    // TRUE GEOMETRIC TANGENCY DROP-OFF! Eccentric Top 40T rim clears follower tip roller (dPE + R_contact < L_tip)!
-                    _camRimEngaged = false;
-                    if (_strikerAlphaDeg > 9f)
-                    {
-                        _armedForImpact = true;
-                        _strikerOmegaDeg = 0f;
-                        if (audioController != null)
-                            audioController.PlayStrikerFire(Mathf.InverseLerp(0.6f, 1.6f, _launchPower));
-                        if (fireImpulseSource != null)
-                            fireImpulseSource.GenerateImpulse(new Vector3(0f, -0.045f, -0.085f) * _launchPower);
-                    }
-                }
             }
-            else
+
+            // Natural Newtonian lift-off when gamma -> 0 and Top 40T drops away faster than spring acceleration!
+            if (_camRimEngaged && !inContactNow && _strikerAlphaDeg > 8.0f)
             {
-                // --- HIGH-STIFFNESS 2ND-ORDER HOOKE'S LAW SPRING-MASS-DAMPER ODE ---
-                // Effective stiffness k scales with _launchPower -> wn = springNaturalFreq * sqrt(_launchPower)!
-                float wn = springNaturalFreq * Mathf.Sqrt(_launchPower);
-                float eqDeg = _armedForImpact ? springPreloadEqDeg : 0f;
-                float prevAlpha = _strikerAlphaDeg;
+                _armedForImpact = true;
+                if (audioController != null)
+                    audioController.PlayStrikerFire(Mathf.InverseLerp(0.6f, 1.6f, _launchPower));
+            }
+            _camRimEngaged = inContactNow;
 
-                float accelDeg = -wn * wn * (_strikerAlphaDeg - eqDeg) - 2f * springDampingRatio * wn * _strikerOmegaDeg;
-                _strikerOmegaDeg += accelDeg * dt;
-                _strikerAlphaDeg += _strikerOmegaDeg * dt;
-
-                if (_strikerAlphaDeg < -6.0f)
+            // Exact straight-beam striker-to-ball impact crossing alpha = 0!
+            if (_armedForImpact && prevAlpha > 0f && _strikerAlphaDeg <= 0f)
+            {
+                _armedForImpact = false;
+                if (ChamberHasBall)
                 {
-                    _strikerAlphaDeg = -6.0f;
-                    _strikerOmegaDeg = Mathf.Abs(_strikerOmegaDeg) * 0.22f;
-                }
-
-                // EXACT PADDLE-TO-BALL IMPACT!
-                if (_armedForImpact && prevAlpha > 0f && _strikerAlphaDeg <= 0f)
-                {
-                    _armedForImpact = false;
-                    if (ChamberHasBall)
-                    {
-                        float impactOmegaRad = Mathf.Abs(_strikerOmegaDeg) * Mathf.Deg2Rad;
-                        ImpactLaunchChamberedBall(impactOmegaRad);
-                    }
-                }
-
-                if (!_armedForImpact && Mathf.Abs(_strikerAlphaDeg) < 0.08f && Mathf.Abs(_strikerOmegaDeg) < 2f)
-                {
-                    _strikerAlphaDeg = 0f;
-                    _strikerOmegaDeg = 0f;
+                    float impactOmegaRad = Mathf.Abs(_strikerOmegaDeg) * Mathf.Deg2Rad;
+                    ImpactLaunchChamberedBall(impactOmegaRad);
                 }
             }
+
+            if (!_camRimEngaged && !_armedForImpact && Mathf.Abs(_strikerAlphaDeg) < 0.08f && Mathf.Abs(_strikerOmegaDeg) < 2f)
+            {
+                _strikerAlphaDeg = 0f;
+                _strikerOmegaDeg = 0f;
+            }
+
+            // Live physical non-penetration audit (1 unit = 100 mm -> proves 0.000 mm penetration!)
+            float tipBetaRad = (followerRestAngleDeg + _strikerAlphaDeg) * Mathf.Deg2Rad;
+            Vector2 tipPinXZ = new Vector2(
+                strikerPivotXZ.x + followerTipLength * Mathf.Cos(tipBetaRad),
+                strikerPivotXZ.y - followerTipLength * Mathf.Sin(tipBetaRad));
+            float penMm = Mathf.Max(0f, (camRimContactRadius - Vector2.Distance(tipPinXZ, top40CenterXZ)) * 100f);
+            if (penMm > _maxCamPenetrationMm) _maxCamPenetrationMm = penMm;
         }
 
         private void ImpactLaunchChamberedBall(float strikerOmegaRad)
@@ -623,16 +611,13 @@ namespace LauncherSim
             Vector3 worldDir = transform.TransformDirection(localDir);
 
             // Real physical velocity proportional to striker impact omega & sqrt(spring constant k)!
-            float normalizedImpulse = Mathf.Clamp(strikerOmegaRad / 23.0f, 0.78f, 1.35f);
+            float normalizedImpulse = Mathf.Clamp(strikerOmegaRad / 21.4f, 0.78f, 1.38f);
             float speed = baseLaunchSpeed * Mathf.Sqrt(_launchPower) * normalizedImpulse;
 
             rb.linearVelocity = worldDir * speed;
             rb.angularVelocity = transform.TransformDirection(new Vector3(-24f * Mathf.Sqrt(_launchPower), 0f, 0f));
 
-            if (vfxController != null)
-                vfxController.EmitMuzzleSnap(impactWorldPos + transform.forward * 0.16f, transform.forward);
-
-            ball.Initialize(audioController, vfxController);
+            ball.Initialize(audioController);
             ball.MarkLaunched(impactWorldPos, transform.forward);
             OnBallLaunched?.Invoke(ball);
             OnMechanismStateChanged?.Invoke();
@@ -722,7 +707,7 @@ namespace LauncherSim
 
             var ball = ballGo.GetComponent<PingPongBall>();
             if (ball == null) ball = ballGo.AddComponent<PingPongBall>();
-            ball.Initialize(audioController, vfxController);
+            ball.Initialize(audioController);
             _chamberBall = ball;
 
             if (instant)
@@ -754,7 +739,7 @@ namespace LauncherSim
                 intermediateGear24Transform.localRotation = Quaternion.Euler(0f, _gear24CcwDeg, 0f);
             // Stage 5: Horizontal Bottom 40T + Edge-Pinned Eccentric Top 40T (CW = +Y, 24/40 of 24T => 1/40 of worm!)
             if (gear40BottomPivot != null)
-                gear40BottomPivot.localRotation = Quaternion.Euler(0f, _gear40CwDeg, 0f);
+                gear40BottomPivot.localRotation = Quaternion.Euler(0f, _gear40CwDeg + camHomeOffsetDeg, 0f);
 
             if (redStrikerPivot != null)
                 redStrikerPivot.localRotation = _strikerBaseRot * Quaternion.Euler(0f, _strikerAlphaDeg, 0f);

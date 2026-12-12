@@ -6,7 +6,7 @@ namespace LauncherSim
     /// <summary>
     /// Controls a 40mm ping-pong ball launched from the mechanism:
     /// tracks horizontal travel distance along launch direction (1 Unity unit = 10 cm),
-    /// plays hollow celluloid bounce SFX, emits bounce micro-puffs, and cleans up after lifetime.
+    /// plays hollow celluloid bounce SFX, and cleans up after lifetime (zero particle VFX).
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     [RequireComponent(typeof(SphereCollider))]
@@ -16,7 +16,6 @@ namespace LauncherSim
 
         private Rigidbody _rb;
         private LauncherAudio _audio;
-        private LauncherVfx _vfx;
         private Vector3 _launchOrigin;
         private Vector3 _launchForwardXZ;
         private bool _launched;
@@ -28,10 +27,9 @@ namespace LauncherSim
         public bool IsLaunched => _launched;
         public Rigidbody Body => _rb != null ? _rb : (_rb = GetComponent<Rigidbody>());
 
-        public void Initialize(LauncherAudio audioCtrl, LauncherVfx vfxCtrl)
+        public void Initialize(LauncherAudio audioCtrl)
         {
             _audio = audioCtrl;
-            _vfx = vfxCtrl;
             if (_rb == null) _rb = GetComponent<Rigidbody>();
         }
 
@@ -66,12 +64,6 @@ namespace LauncherSim
                 float vol = Mathf.Clamp01((speed - 0.5f) / 14f);
                 if (_audio != null)
                     _audio.PlayBallBounce(transform.position, vol);
-
-                if (speed > 2.0f && _vfx != null && collision.contactCount > 0)
-                {
-                    ContactPoint cp = collision.GetContact(0);
-                    _vfx.EmitBouncePuff(cp.point + cp.normal * 0.02f);
-                }
             }
 
             if (!_recordedLanding && collision.gameObject.name.Contains("StudioFloor"))
