@@ -8,8 +8,8 @@ PhysicsMaterial:
   m_PrefabAsset: {fileID: 0}
   m_Name: PingPongBall
   serializedVersion: 2
-  m_DynamicFriction: 0.22
-  m_StaticFriction: 0.24
-  m_Bounciness: 0.82
+  m_DynamicFriction: 0.2
+  m_StaticFriction: 0.22
+  m_Bounciness: 0.84
   m_FrictionCombine: 0
   m_BounceCombine: 3

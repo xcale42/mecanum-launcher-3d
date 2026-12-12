@@ -7,25 +7,24 @@ namespace LauncherSim
 {
     public enum RobotOperationMode
     {
-        Attack = 0,  // Balls loaded in blue hopper, lower motor drives 40:1 worm -> eccentric 40T cam -> spring snap toward +Z
-        Defense = 1  // Hopper empty, upper motor drives 36:24 gears -> rigid crank-rocker -> 4-bar parallelogram shield oscillation
+        Attack = 0,  // Balls loaded in hopper; lower motor drives 5-stage gear train -> eccentric top 40T rim -> stiff spring snap toward +Z
+        Defense = 1  // Hopper empty; upper motor drives 36:24 gears -> constant-length rigid crank-rocker -> 4-bar parallelogram shield oscillation
     }
 
     /// <summary>
-    /// Physically faithful kinematics & dynamics for the Team 14 dual-motor LEGO Technic mechanism:
-    ///   1. LOWER ATTACK DRIVETRAIN:
-    ///      - Exact gear ratios: Brown 28T <-> Pinion 12T (-12/28), 1-start Z-axis Worm <-> Horizontal Bottom 40T (40:1 CW).
-    ///      - True 2D geometric contact between the eccentric top 40T cam drive pin Q(psi) and the red striker catch peg
-    ///        (no clipping, no fake cosine curve!): pin engages catch peg on the +X/-Z push arc, smoothly draws striker CW
-    ///        stretching the steel coil spring, then physically slips off when |Q(psi) - P| drops below inner peg radius!
-    ///      - Real 2nd-order rotational spring-mass-damper ODE snaps striker forward upon slip-off; ball launches directly
-    ///        from its real chamber position at the exact instant the moving red paddle impacts the ball's -Z surface!
-    ///   2. UPPER DEFENSE DRIVETRAIN:
-    ///      - Exact gear ratio: White 36T <-> Gray 24T (-36/24) coaxial with spoked crank wheel.
-    ///      - Exact analytical circle-circle rigid-rod crank-rocker solver: black connecting rod length L_rod stays 100%
-    ///        constant across the entire 360-deg cycle (crank pin UP pushes parallelogram UP, crank pin DOWN pulls it DOWN!).
-    ///   3. GRAVITY BALL FEED:
-    ///      - True gravitational acceleration (y = y0 - 0.5*g*t^2) from hopper tube into lower launch cradle once striker clears.
+    /// v4 Exact Physical Kinematics & Dynamics for Team 14 Dual-Motor Attack & Defense Mechanism:
+    ///   1. LOWER ATTACK 5-STAGE GEAR TRAIN (Exact user specification & 1.png):
+    ///      - Brown 28T (motor +Z shaft) -> meshes with 8T gray pinion (-28/8)
+    ///      - Coaxial Z-axis 1-start helical worm gear -> 90-deg mesh with HORIZONTAL 24T gray intermediate gear (CCW, 1/24)
+    ///      - Horizontal 24T intermediate gear -> meshes with HORIZONTAL Bottom 40T gray gear (CW, 24/40 => exact 40:1 overall!)
+    ///      - Bottom 40T center vertical axle pins directly to the OUTER EDGE of Top 40T eccentric gear (e = 0.145)
+    ///      - Top 40T's ACTUAL outer toothed perimeter pushes the red striker arm's tip roller pin outward via exact
+    ///        Euclidean circle-circle tangency until geometric drop-off (d_PE + R_contact < L_tip)!
+    ///      - High-stiffness Hooke's Law rotational spring ODE (wn = 78 rad/s, ~3.45x stiffer k) whips striker forward,
+    ///        physically impacting the chambered ping-pong ball from rest toward +Z with high energy!
+    ///   2. UPPER DEFENSE RIGID CRANK-ROCKER:
+    ///      - White 36T <-> Gray 24T (-24/36) -> coaxial spoked crank wheel -> exact constant-length (0.000 mm error)
+    ///        black connecting rod -> black & blue 4-bar parallelogram keeping blue defense shield upright while oscillating.
     /// </summary>
     public class LauncherMechanism : MonoBehaviour
     {
@@ -35,15 +34,16 @@ namespace LauncherSim
         [SerializeField] private LauncherVfx vfxController;
         [SerializeField] private CinemachineImpulseSource fireImpulseSource;
 
-        [Header("Lower Attack Drivetrain (Exact 40:1 Worm -> Eccentric 40T Cam -> Spring ODE)")]
+        [Header("Lower Attack 5-Stage Gear Train (Worm -> 24T -> Bottom 40T + Edge-Pinned Eccentric Top 40T)")]
         [SerializeField] private Transform lowerBrownGearTransform;
         [SerializeField] private Transform wormPinionTransform;
         [SerializeField] private Transform wormGearTransform;
-        [SerializeField] private Transform gear40BottomPivot;
+        [SerializeField] private Transform intermediateGear24Transform; // NEW: Horizontal 24T between worm & bottom 40T!
+        [SerializeField] private Transform gear40BottomPivot;           // Fixed vertical axle driving edge-pinned eccentric top 40T!
         [SerializeField] private Transform redStrikerPivot;
         [SerializeField] private DynamicCoilSpring coilSpring;
 
-        [Header("Upper Defense Drivetrain (Exact Constant-Length Crank-Rocker -> 4-Bar Parallelogram)")]
+        [Header("Upper Defense Drivetrain (Constant-Length Rigid Crank-Rocker -> 4-Bar Parallelogram)")]
         [SerializeField] private Transform upperWhiteCamTransform;
         [SerializeField] private Transform upperGrayGearTransform;
         [SerializeField] private Transform upperSpokedWheelTransform;
@@ -54,7 +54,7 @@ namespace LauncherSim
         [SerializeField] private Transform blackConnectingRodTransform;
         [SerializeField] private Transform defenseShieldAssembly;
 
-        [Header("Hopper, Cradle, LDR & Launch Exit (+Z = Photo 1 Rear)")]
+        [Header("Hopper, Cradle, LDR & Launch Exit (+Z = Robot Forward)")]
         [SerializeField] private Transform magazineStackOrigin;
         [SerializeField] private Transform chamberRestPoint;
         [SerializeField] private Transform muzzleExitPoint;
@@ -66,14 +66,13 @@ namespace LauncherSim
         [Header("Exact Physical Geometry Constants (DualMotorLauncher Local Space, 1 unit = 10 cm)")]
         [SerializeField] private int maxMagazineCapacity = 4;
         [SerializeField] private Vector2 strikerPivotXZ = new Vector2(-0.36f, 0.16f);
-        [SerializeField] private Vector2 gear40CenterXZ = new Vector2(-0.02f, -0.34f);
-        [SerializeField] private float camDrivePinRadius = 0.240f;     // Drive pin radius from gear40Center on eccentric top 40T
-        [SerializeField] private float followerRestAngleDeg = 53.5f;   // Clockwise from +X in XZ at striker alpha = 0
-        [SerializeField] private float catchPegMinDist = 0.640f;       // Inner slip-off radius of catch peg from striker pivot
-        [SerializeField] private float catchPegMaxDist = 0.865f;       // Outer tip radius of catch peg from striker pivot
-        [SerializeField] private float pinContactOffsetRad = 0.042f;   // Half-thickness angular contact clearance (rad)
-        [SerializeField] private float maxStrikerDrawDeg = 25.0f;      // Physical full-draw angle reference
-        [SerializeField] private float camRevPerSecond = 0.68f;        // 40T gear rev/s during firing
+        [SerializeField] private Vector2 gear40CenterXZ = new Vector2(0.00f, -0.363f); // Exact pitch mesh with 24T at (-0.135, -0.05)!
+        [SerializeField] private float top40Eccentricity = 0.145f;     // Bottom 40T axle pinned right near edge of Top 40T (1.png!)
+        [SerializeField] private float camRimContactRadius = 0.255f;   // Top 40T outer radius (0.225) + follower tip roller radius (0.030)
+        [SerializeField] private float followerTipLength = 0.945f;     // Radial distance from striker pivot to downward tip roller pin
+        [SerializeField] private float followerRestAngleDeg = 50.0f;   // Clockwise from +X in XZ at striker alpha = 0
+        [SerializeField] private float maxStrikerDrawDeg = 24.0f;
+        [SerializeField] private float camRevPerSecond = 0.68f;
 
         // Exact Rigid Crank-Rocker Geometry (XY plane at Z = +0.26)
         [SerializeField] private Vector2 crankCenterXY = new Vector2(-0.44f, 0.73f);
@@ -83,12 +82,12 @@ namespace LauncherSim
         [SerializeField] private float parallelogramArmLength = 0.540f;
         [SerializeField] private float parallelogramNeutralDeg = -16.0f;
 
-        // Spring-Mass-Damper & Launch Physics
-        [SerializeField] private float springNaturalFreq = 42f;        // rad/s (snappy real steel extension spring!)
-        [SerializeField] private float springDampingRatio = 0.36f;     // Crisp physical rebound settle
-        [SerializeField] private float springPreloadEqDeg = -4.5f;     // Slight forward preload so paddle hits ball at peak speed!
-        [SerializeField] private float baseLaunchSpeed = 12.2f;        // units/s at 1.0x tension (1.22 m/s scaled)
-        [SerializeField] private float launchElevationDeg = 8.5f;
+        // High-Stiffness Spring-Mass-Damper ODE & Powerful Launch Physics (k ~3.45x stiffer!)
+        [SerializeField] private float springNaturalFreq = 78f;        // rad/s (high spring constant k!)
+        [SerializeField] private float springDampingRatio = 0.26f;     // Snappy, energetic mechanical rebound
+        [SerializeField] private float springPreloadEqDeg = -5.0f;     // Forward spring preload for peak speed at impact
+        [SerializeField] private float baseLaunchSpeed = 18.5f;        // units/s at 1.0x k (strong high-k launch!)
+        [SerializeField] private float launchElevationDeg = 9.0f;
 
         public event Action<PingPongBall> OnBallLaunched;
         public event Action OnMechanismStateChanged;
@@ -97,10 +96,11 @@ namespace LauncherSim
         public RobotOperationMode Mode => _mode;
         public float SpringStretch01 => Mathf.Clamp01(_strikerAlphaDeg / Mathf.Max(1f, maxStrikerDrawDeg));
         public float CamAngleDeg => Mathf.Repeat(_gear40CwDeg, 360f);
+        public float Gear24AngleDeg => Mathf.Repeat(_gear24CcwDeg, 360f);
         public float UpperCrankAngleDeg => Mathf.Repeat(_upperCrankDeg, 360f);
         public float ShieldLiftCm => _currentShieldDy * 10f;
         public float RigidRodErrorMm => _lastRodErrorMm;
-        public bool CamEngaged => _camPinEngaged;
+        public bool CamEngaged => _camRimEngaged;
         public int MagazineCount => _magazineBalls.Count;
         public int MaxMagazineCapacity => maxMagazineCapacity;
         public bool ChamberHasBall => _chamberBall != null && !_chamberBall.IsLaunched;
@@ -109,7 +109,7 @@ namespace LauncherSim
         public bool ContinuousFireEnabled => _continuousFire;
         public bool DefenseOscillating => _defenseOscillating;
         public bool CutawayEnabled => _cutawayEnabled;
-        public float LaunchPowerMultiplier => _launchPower;
+        public float LaunchPowerMultiplier => _launchPower; // Spring stiffness multiplier k (0.6x .. 1.6x)
         public float LowerMotorRpm => _lowerMotorRpm;
         public float UpperMotorRpm => _upperMotorRpm;
         public float WormAngleDeg => _wormAngleDeg;
@@ -123,12 +123,13 @@ namespace LauncherSim
         private bool _ldrAutoFire;
         private float _ldrHoldTimer;
         private float _manualLowerDir;
-        private float _gear40CwDeg;       // Cumulative CW rotation of bottom 40T gear (deg)
-        private float _wormAngleDeg;      // Exact 40:1 worm rotation (deg)
-        private float _strikerAlphaDeg;   // Real physical striker angle (+deg = drawn back toward -Z, 0 = impact plane, -deg = follow-through)
+        private float _gear40CwDeg;       // Cumulative CW rotation of Bottom 40T & Edge-Pinned Top 40T
+        private float _gear24CcwDeg;      // Exact 40/24 CCW rotation of Intermediate 24T gear!
+        private float _wormAngleDeg;      // Exact 40:1 helical worm rotation!
+        private float _strikerAlphaDeg;   // Physical striker angle (+deg = drawn back toward -Z, 0 = impact plane)
         private float _strikerOmegaDeg;   // Angular velocity (deg/s)
-        private bool _camPinEngaged;
-        private bool _armedForImpact;     // True right after cam slip-off until paddle strikes ball at alpha <= 0
+        private bool _camRimEngaged;
+        private bool _armedForImpact;
         private float _lastRatchetAlpha;
         private float _lowerMotorRpm;
         private float _launchPower = 1.0f;
@@ -138,18 +139,16 @@ namespace LauncherSim
         private float _manualUpperDir;
         private float _upperCrankDeg;
         private float _upperMotorRpm;
-        private float _rigidRodLength;    // Exact constant distance between crank pin and blue arm pin!
+        private float _rigidRodLength;
         private float _currentShieldDy;
         private float _lastRodErrorMm;
 
         private bool _cutawayEnabled;
 
-        // Base poses cached once from scene build
         private Quaternion _strikerBaseRot;
         private Vector3 _shieldBaseLocalPos;
         private bool _posesCached;
 
-        // Gravity-fed Ping-Pong Balls (Attack mode only)
         private readonly List<GameObject> _magazineBalls = new List<GameObject>();
         private PingPongBall _chamberBall;
         private Transform _chamberDroppingBall;
@@ -168,6 +167,7 @@ namespace LauncherSim
             Transform brownGear,
             Transform wormPinion,
             Transform wormGear,
+            Transform interGear24,
             Transform gear40Bottom,
             Transform strikerPiv,
             DynamicCoilSpring spring,
@@ -196,6 +196,7 @@ namespace LauncherSim
             lowerBrownGearTransform = brownGear;
             wormPinionTransform = wormPinion;
             wormGearTransform = wormGear;
+            intermediateGear24Transform = interGear24;
             gear40BottomPivot = gear40Bottom;
             redStrikerPivot = strikerPiv;
             coilSpring = spring;
@@ -243,7 +244,6 @@ namespace LauncherSim
 
         private void ComputeConstantRigidRodLength()
         {
-            // Neutral crank pin at phi = 0 deg, neutral blue arm at parallelogramNeutralDeg (-16 deg)
             Vector2 pCrank0 = crankCenterXY + new Vector2(crankPinRadius, 0f);
             float th0 = parallelogramNeutralDeg * Mathf.Deg2Rad;
             Vector2 pBlue0 = bluePivotXY + new Vector2(Mathf.Cos(th0) * bluePinArmRadius, Mathf.Sin(th0) * bluePinArmRadius);
@@ -268,7 +268,6 @@ namespace LauncherSim
             }
             else
             {
-                // Defense mode: Attack & Defense are separate — hopper is EMPTY while blue shield oscillates!
                 _singleCycleActive = false;
                 _continuousFire = false;
                 _ldrAutoFire = false;
@@ -323,7 +322,7 @@ namespace LauncherSim
 
         public void SetManualLowerMotor(float dir) => _manualLowerDir = Mathf.Clamp(dir, -1f, 1f);
         public void SetManualUpperMotor(float dir) => _manualUpperDir = Mathf.Clamp(dir, -1f, 1f);
-        public void SetLaunchPower(float mult) => _launchPower = Mathf.Clamp(mult, 0.6f, 1.4f);
+        public void SetLaunchPower(float mult) => _launchPower = Mathf.Clamp(mult, 0.6f, 1.6f);
 
         public void SetCutaway(bool enabled)
         {
@@ -343,7 +342,6 @@ namespace LauncherSim
 
             if (ballPrefab == null || magazineStackOrigin == null) return;
             int added = 0;
-            // Max 4 total: 1 in chamber + 3 stacked cleanly inside blue hopper (or 4 if chamber empty)
             int targetHopper = ChamberHasBall ? Mathf.Max(0, maxMagazineCapacity - 1) : maxMagazineCapacity;
             while (_magazineBalls.Count < targetHopper)
             {
@@ -379,10 +377,11 @@ namespace LauncherSim
             _manualLowerDir = 0f;
             _manualUpperDir = 0f;
             _gear40CwDeg = 0f;
+            _gear24CcwDeg = 0f;
             _wormAngleDeg = 0f;
             _strikerAlphaDeg = 0f;
             _strikerOmegaDeg = 0f;
-            _camPinEngaged = false;
+            _camRimEngaged = false;
             _armedForImpact = false;
             _upperCrankDeg = 0f;
 
@@ -414,7 +413,7 @@ namespace LauncherSim
             }
         }
 
-        // -------------------- Real-Time Rigid-Body Kinematics & Physics --------------------
+        // -------------------- Real-Time Physics & Kinematics --------------------
 
         private void Update()
         {
@@ -425,12 +424,12 @@ namespace LauncherSim
                 return;
             }
 
-            // Sub-step spring-cam dynamics for rock-solid physical accuracy even at 1x speed!
-            int subSteps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.004f), 1, 8);
+            // Fine physics sub-stepping for stiff high-k spring stability (wn = 78 rad/s -> subDt <= 2 ms!)
+            int subSteps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.002f), 1, 12);
             float subDt = dt / subSteps;
             for (int s = 0; s < subSteps; s++)
             {
-                StepAttackEccentricCamPhysics(subDt);
+                StepAttackEccentricRimPhysics(subDt);
             }
 
             UpdateDefenseCrankRocker(dt);
@@ -442,11 +441,10 @@ namespace LauncherSim
                 audioController.UpdateMotorLoops(_lowerMotorRpm / 180f, _upperMotorRpm / 160f, Time.timeScale);
         }
 
-        private void StepAttackEccentricCamPhysics(float dt)
+        private void StepAttackEccentricRimPhysics(float dt)
         {
             _lowerMotorRpm = 0f;
 
-            // Optional LDR GPIO-34 auto-fire (same logic as mecanum.ino!)
             if (_ldrAutoFire && _mode == RobotOperationMode.Attack && ChamberHasBall && !_singleCycleActive && !_continuousFire)
             {
                 _ldrHoldTimer += dt;
@@ -473,62 +471,74 @@ namespace LauncherSim
             {
                 float dCamDeg = motorDrive * (camRevPerSecond * 360f) * dt;
                 _gear40CwDeg += dCamDeg;
-                // Exact 40:1 helical worm gear ratio!
+                // Exact 5-stage gear ratios:
+                //   Worm -> 24T intermediate (1:24, CCW) -> Bottom 40T (24:40, CW) => overall 40:1!
+                _gear24CcwDeg = -_gear40CwDeg * (40f / 24f);
                 _wormAngleDeg = _gear40CwDeg * 40f;
                 _lowerMotorRpm = 175f * motorDrive;
             }
 
             float curMod = Mathf.Repeat(_gear40CwDeg, 360f);
 
-            // Stop single-shot smoothly after completing one full revolution back past slip-off to neutral
+            // Stop single-shot smoothly after completing one full revolution back to home
             if (_singleCycleActive && !_continuousFire && motorDrive > 0f && prevMod > 300f && curMod < 45f)
             {
                 _singleCycleActive = false;
                 _gear40CwDeg = Mathf.Floor(_gear40CwDeg / 360f) * 360f;
+                _gear24CcwDeg = -_gear40CwDeg * (40f / 24f);
                 _wormAngleDeg = _gear40CwDeg * 40f;
-                curMod = 0f;
             }
 
-            // --- EXACT 2D GEOMETRIC CAM DRIVE-PIN TO CATCH-PEG CONTACT SOLVER (XZ Plane) ---
+            // --- EXACT EUCLIDEAN CIRCLE-TO-TIP-ROLLER TANGENCY SOLVER (1.png!) ---
+            // Bottom 40T axle at gear40CenterXZ is fixed to the OUTER EDGE of Top 40T (eccentricity e = 0.145).
+            // As Bottom 40T spins CW (+psi), Top 40T center E(psi) orbits CW around gear40CenterXZ:
             float psiRad = _gear40CwDeg * Mathf.Deg2Rad;
-            // Drive pin mounted on eccentric top 40T orbits CW (+Y in Unity left-handed XZ: x = +cos, z = -sin!)
-            Vector2 pinXZ = new Vector2(
-                gear40CenterXZ.x + camDrivePinRadius * Mathf.Cos(psiRad),
-                gear40CenterXZ.y - camDrivePinRadius * Mathf.Sin(psiRad));
+            Vector2 top40CenterXZ = new Vector2(
+                gear40CenterXZ.x + top40Eccentricity * Mathf.Cos(psiRad),
+                gear40CenterXZ.y - top40Eccentricity * Mathf.Sin(psiRad));
 
-            Vector2 rel = pinXZ - strikerPivotXZ;
-            float pinDist = rel.magnitude;
-            // Clockwise angle from +X in XZ plane (matches Unity +Y rotation!)
-            float pinAngleDeg = Mathf.Atan2(-rel.y, rel.x) * Mathf.Rad2Deg;
-            float contactReqAlphaDeg = (pinAngleDeg + pinContactOffsetRad * Mathf.Rad2Deg) - followerRestAngleDeg;
+            Vector2 pe = top40CenterXZ - strikerPivotXZ;
+            float dPE = pe.magnitude;
+            // Exact circle-circle intersection between:
+            //   Circle 1: Tip roller pin orbit around strikerPivotXZ with radius followerTipLength (L_tip = 0.945)
+            //   Circle 2: Eccentric Top 40T outer rim around top40CenterXZ with radius camRimContactRadius (R_contact = 0.255)
+            bool rimCanReachTip = (dPE + camRimContactRadius) >= followerTipLength && Mathf.Abs(dPE - camRimContactRadius) <= followerTipLength;
+            float tangentAlphaDeg = -999f;
 
-            // Physical engagement condition:
-            // Drive pin lies within the downward catch peg's radial span [catchPegMinDist, catchPegMaxDist]
-            // AND is pressing against the catch peg from the +X push side (contactReqAlphaDeg > 0)!
-            bool pinInsidePegBand = pinDist >= catchPegMinDist && pinDist <= catchPegMaxDist;
-            bool pinPushingCatchPeg = pinInsidePegBand && contactReqAlphaDeg > 0.2f && contactReqAlphaDeg <= maxStrikerDrawDeg + 3f;
-
-            // Prevent sudden re-grab on the return pass if striker is far ahead of pin
-            if (!_camPinEngaged)
+            if (rimCanReachTip)
             {
-                if (pinPushingCatchPeg && Mathf.Abs(contactReqAlphaDeg - _strikerAlphaDeg) < 6.5f)
+                float betaEDeg = Mathf.Atan2(-pe.y, pe.x) * Mathf.Rad2Deg; // CW from +X
+                float cosGamma = Mathf.Clamp(
+                    (dPE * dPE + followerTipLength * followerTipLength - camRimContactRadius * camRimContactRadius)
+                    / Mathf.Max(0.0001f, 2f * dPE * followerTipLength),
+                    -1f, 1f);
+                float gammaDeg = Mathf.Acos(cosGamma) * Mathf.Rad2Deg;
+                // Clockwise (-Z) tangent edge of the eccentric Top 40T disk pushes tip roller clockwise!
+                float betaTipDeg = betaEDeg + gammaDeg;
+                tangentAlphaDeg = betaTipDeg - followerRestAngleDeg;
+            }
+
+            bool activePushArc = rimCanReachTip && tangentAlphaDeg > 0.2f && tangentAlphaDeg <= maxStrikerDrawDeg + 2f;
+
+            if (!_camRimEngaged)
+            {
+                if (activePushArc && Mathf.Abs(tangentAlphaDeg - _strikerAlphaDeg) < 7.0f)
                 {
-                    _camPinEngaged = true;
+                    _camRimEngaged = true;
                     _armedForImpact = false;
                     _lastRatchetAlpha = _strikerAlphaDeg;
                 }
             }
 
-            if (_camPinEngaged)
+            if (_camRimEngaged)
             {
-                if (pinPushingCatchPeg && contactReqAlphaDeg >= _strikerAlphaDeg - 1.5f)
+                if (activePushArc && tangentAlphaDeg >= _strikerAlphaDeg - 2.0f)
                 {
-                    // Exact rigid tangent contact: red catch peg rides directly on the eccentric drive pin!
                     float prevAlpha = _strikerAlphaDeg;
-                    _strikerAlphaDeg = Mathf.Max(_strikerAlphaDeg, contactReqAlphaDeg);
+                    _strikerAlphaDeg = Mathf.Max(_strikerAlphaDeg, tangentAlphaDeg);
                     _strikerOmegaDeg = (_strikerAlphaDeg - prevAlpha) / Mathf.Max(0.0001f, dt);
 
-                    if (_strikerAlphaDeg - _lastRatchetAlpha >= 5.5f)
+                    if (_strikerAlphaDeg - _lastRatchetAlpha >= 5.0f)
                     {
                         _lastRatchetAlpha = _strikerAlphaDeg;
                         if (audioController != null) audioController.PlaySpringTick(SpringStretch01);
@@ -536,24 +546,24 @@ namespace LauncherSim
                 }
                 else
                 {
-                    // TRUE GEOMETRIC SLIP-OFF! Pin cleared the inner edge of the catch peg (pinDist < catchPegMinDist)!
-                    _camPinEngaged = false;
-                    if (_strikerAlphaDeg > 10f)
+                    // TRUE GEOMETRIC TANGENCY DROP-OFF! Eccentric Top 40T rim clears follower tip roller (dPE + R_contact < L_tip)!
+                    _camRimEngaged = false;
+                    if (_strikerAlphaDeg > 9f)
                     {
                         _armedForImpact = true;
                         _strikerOmegaDeg = 0f;
                         if (audioController != null)
-                            audioController.PlayStrikerFire(Mathf.InverseLerp(0.6f, 1.4f, _launchPower));
+                            audioController.PlayStrikerFire(Mathf.InverseLerp(0.6f, 1.6f, _launchPower));
                         if (fireImpulseSource != null)
-                            fireImpulseSource.GenerateImpulse(new Vector3(0f, -0.035f, -0.06f) * _launchPower);
+                            fireImpulseSource.GenerateImpulse(new Vector3(0f, -0.045f, -0.085f) * _launchPower);
                     }
                 }
             }
             else
             {
-                // --- REAL 2ND-ORDER HOOKE'S LAW SPRING-MASS-DAMPER ODE ---
-                // Steel extension spring pulls striker arm violently counter-clockwise (toward +Z launch exit)!
-                float wn = springNaturalFreq * Mathf.Lerp(0.82f, 1.18f, Mathf.InverseLerp(0.6f, 1.4f, _launchPower));
+                // --- HIGH-STIFFNESS 2ND-ORDER HOOKE'S LAW SPRING-MASS-DAMPER ODE ---
+                // Effective stiffness k scales with _launchPower -> wn = springNaturalFreq * sqrt(_launchPower)!
+                float wn = springNaturalFreq * Mathf.Sqrt(_launchPower);
                 float eqDeg = _armedForImpact ? springPreloadEqDeg : 0f;
                 float prevAlpha = _strikerAlphaDeg;
 
@@ -561,16 +571,13 @@ namespace LauncherSim
                 _strikerOmegaDeg += accelDeg * dt;
                 _strikerAlphaDeg += _strikerOmegaDeg * dt;
 
-                // Physical forward stop bumper on baseplate limits follow-through cleanly at -5.5 deg
-                if (_strikerAlphaDeg < -5.5f)
+                if (_strikerAlphaDeg < -6.0f)
                 {
-                    _strikerAlphaDeg = -5.5f;
-                    _strikerOmegaDeg = Mathf.Abs(_strikerOmegaDeg) * 0.25f;
+                    _strikerAlphaDeg = -6.0f;
+                    _strikerOmegaDeg = Mathf.Abs(_strikerOmegaDeg) * 0.22f;
                 }
 
-                // EXACT PADDLE-TO-BALL IMPACT CHECK!
-                // Ball rests with its -Z surface at alpha = 0 deg. The exact millisecond the forward-snapping
-                // striker paddle crosses alpha <= 0 deg, it transfers real impact momentum to the chambered ball!
+                // EXACT PADDLE-TO-BALL IMPACT!
                 if (_armedForImpact && prevAlpha > 0f && _strikerAlphaDeg <= 0f)
                 {
                     _armedForImpact = false;
@@ -581,7 +588,6 @@ namespace LauncherSim
                     }
                 }
 
-                // Settle quietly to 0 deg once kinetic energy dissipates
                 if (!_armedForImpact && Mathf.Abs(_strikerAlphaDeg) < 0.08f && Mathf.Abs(_strikerOmegaDeg) < 2f)
                 {
                     _strikerAlphaDeg = 0f;
@@ -596,9 +602,8 @@ namespace LauncherSim
 
             PingPongBall ball = _chamberBall;
             _chamberBall = null;
-            _chamberRefillDelay = 0.22f; // Wait until striker rebounds clear before next ball drops in!
+            _chamberRefillDelay = 0.20f;
 
-            // Detach cleanly AT ITS REAL CHAMBER POSITION (zero teleportation!)
             Vector3 impactWorldPos = ball.transform.position;
             ball.transform.SetParent(null, worldPositionStays: true);
 
@@ -608,9 +613,8 @@ namespace LauncherSim
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
 
-            // Launch direction: straight along robot local +Z ("20261211_152453.jpg 的後方" = Robot Forward!)
             float elevRad = launchElevationDeg * Mathf.Deg2Rad;
-            float yawSpread = UnityEngine.Random.Range(-1.1f, 1.1f) * Mathf.Deg2Rad;
+            float yawSpread = UnityEngine.Random.Range(-0.9f, 0.9f) * Mathf.Deg2Rad;
             Vector3 localDir = new Vector3(
                 Mathf.Sin(yawSpread),
                 Mathf.Sin(elevRad),
@@ -618,12 +622,12 @@ namespace LauncherSim
 
             Vector3 worldDir = transform.TransformDirection(localDir);
 
-            // Real physical velocity proportional to striker angular speed * lever radius (1.32 units) & restitution!
-            float normalizedImpulse = Mathf.Clamp(strikerOmegaRad / 12.5f, 0.72f, 1.35f);
-            float speed = baseLaunchSpeed * _launchPower * normalizedImpulse;
+            // Real physical velocity proportional to striker impact omega & sqrt(spring constant k)!
+            float normalizedImpulse = Mathf.Clamp(strikerOmegaRad / 23.0f, 0.78f, 1.35f);
+            float speed = baseLaunchSpeed * Mathf.Sqrt(_launchPower) * normalizedImpulse;
 
             rb.linearVelocity = worldDir * speed;
-            rb.angularVelocity = transform.TransformDirection(new Vector3(-18f * _launchPower, 0f, 0f));
+            rb.angularVelocity = transform.TransformDirection(new Vector3(-24f * Mathf.Sqrt(_launchPower), 0f, 0f));
 
             if (vfxController != null)
                 vfxController.EmitMuzzleSnap(impactWorldPos + transform.forward * 0.16f, transform.forward);
@@ -651,7 +655,6 @@ namespace LauncherSim
             }
             else if (_mode == RobotOperationMode.Attack)
             {
-                // Return crank smoothly to 0 deg so hopper rests aligned over cradle
                 float mod = Mathf.Repeat(_upperCrankDeg, 360f);
                 if (mod > 180f) mod -= 360f;
                 if (Mathf.Abs(mod) > 0.4f)
@@ -669,7 +672,6 @@ namespace LauncherSim
             if (_chamberRefillDelay > 0f)
                 _chamberRefillDelay -= dt;
 
-            // Drop next ball by real gravity once chamber is empty and striker is settled near rest
             if (!ChamberHasBall && _chamberDroppingBall == null && _chamberRefillDelay <= 0f
                 && _magazineBalls.Count > 0 && !_armedForImpact && _strikerAlphaDeg >= -1.5f)
             {
@@ -678,7 +680,6 @@ namespace LauncherSim
 
             if (_chamberDroppingBall != null && chamberRestPoint != null)
             {
-                // Real gravitational acceleration (y = y0 - 0.5 * g * t^2 at 10x scale, g = 45 units/s^2)
                 _dropVelocityY -= 45f * dt;
                 Vector3 pos = _chamberDroppingBall.localPosition;
                 Vector3 target = chamberRestPoint.localPosition;
@@ -702,7 +703,6 @@ namespace LauncherSim
                 }
             }
 
-            // Stack balls remaining inside vertical blue hopper settle smoothly under gravity
             for (int i = 0; i < _magazineBalls.Count; i++)
             {
                 GameObject b = _magazineBalls[i];
@@ -740,28 +740,29 @@ namespace LauncherSim
 
         private void ApplyAllKinematics()
         {
-            // --- 1. LOWER ATTACK DRIVETRAIN (Exact Gear Ratios & Real Cam-Striker Contact) ---
-            // Brown 28T <-> Worm Pinion 12T: exact opposite spin ratio (-12 / 28)
+            // --- 1. LOWER ATTACK 5-STAGE GEAR TRAIN ---
+            // Stage 1 -> 2: Brown 28T <-> Gray 8T Pinion (-8 / 28)
             if (lowerBrownGearTransform != null)
-                lowerBrownGearTransform.localRotation = Quaternion.Euler(0f, 0f, -_wormAngleDeg * (12f / 28f));
+                lowerBrownGearTransform.localRotation = Quaternion.Euler(0f, 0f, -_wormAngleDeg * (8f / 28f));
             if (wormPinionTransform != null)
                 wormPinionTransform.localRotation = Quaternion.Euler(0f, 0f, _wormAngleDeg);
-            // Z-axis helical worm turns 40x per 1 CW revolution of horizontal bottom 40T gear!
+            // Stage 3: Coaxial Z-axis Helical Worm Gear
             if (wormGearTransform != null)
                 wormGearTransform.localRotation = Quaternion.Euler(0f, 0f, _wormAngleDeg);
+            // Stage 4: Horizontal 24T Intermediate Gear (CCW = -Y, 1/24 of worm)
+            if (intermediateGear24Transform != null)
+                intermediateGear24Transform.localRotation = Quaternion.Euler(0f, _gear24CcwDeg, 0f);
+            // Stage 5: Horizontal Bottom 40T + Edge-Pinned Eccentric Top 40T (CW = +Y, 24/40 of 24T => 1/40 of worm!)
             if (gear40BottomPivot != null)
                 gear40BottomPivot.localRotation = Quaternion.Euler(0f, _gear40CwDeg, 0f);
 
-            // Real physical striker angle from cam-pin contact / spring ODE!
             if (redStrikerPivot != null)
                 redStrikerPivot.localRotation = _strikerBaseRot * Quaternion.Euler(0f, _strikerAlphaDeg, 0f);
 
             if (coilSpring != null)
                 coilSpring.RebuildNow();
 
-            // --- 2. UPPER DEFENSE DRIVETRAIN (Exact 36:24 Gears + Constant-Length Rigid Crank-Rocker!) ---
-            // Spoked crank wheel rotates around local +Z by _upperCrankDeg so pin Y = +r * sin(_upperCrankDeg)!
-            // Meshing white 36T rotates opposite by exact tooth ratio (-24 / 36)!
+            // --- 2. UPPER DEFENSE RIGID CRANK-ROCKER ---
             if (upperWhiteCamTransform != null)
                 upperWhiteCamTransform.localRotation = Quaternion.Euler(0f, 0f, -_upperCrankDeg * (24f / 36f));
             if (upperGrayGearTransform != null)
@@ -769,7 +770,6 @@ namespace LauncherSim
             if (upperSpokedWheelTransform != null)
                 upperSpokedWheelTransform.localRotation = Quaternion.Euler(0f, 0f, _upperCrankDeg);
 
-            // EXACT Analytical Circle-Circle Intersection for Rigid Rod Length L_rod!
             float phiRad = _upperCrankDeg * Mathf.Deg2Rad;
             Vector2 pCrank = crankCenterXY + new Vector2(Mathf.Cos(phiRad) * crankPinRadius, Mathf.Sin(phiRad) * crankPinRadius);
             Vector2 dVec = pCrank - bluePivotXY;
@@ -784,8 +784,6 @@ namespace LauncherSim
             if (blueParallelogramPivot != null)
                 blueParallelogramPivot.localRotation = Quaternion.Euler(0f, 0f, thetaDeg);
 
-            // Exact 4-bar parallelogram upright coupler translation:
-            // Both arm end pins remain 100.000% locked inside the blue shield mounting holes!
             float theta0Rad = parallelogramNeutralDeg * Mathf.Deg2Rad;
             float dx = parallelogramArmLength * (Mathf.Cos(thetaRad) - Mathf.Cos(theta0Rad));
             float dy = parallelogramArmLength * (Mathf.Sin(thetaRad) - Mathf.Sin(theta0Rad));
@@ -794,14 +792,13 @@ namespace LauncherSim
             if (defenseShieldAssembly != null)
                 defenseShieldAssembly.localPosition = _shieldBaseLocalPos + new Vector3(dx, dy, 0f);
 
-            // Position rigid black connecting rod cleanly between exact crank pin <-> blue rocker pin (CONSTANT length!)
             if (blackConnectingRodTransform != null && upperCrankPinTransform != null && blueRockerPinTransform != null)
             {
                 Vector3 bottom = upperCrankPinTransform.position;
                 Vector3 top = blueRockerPinTransform.position;
                 Vector3 diff = top - bottom;
                 float len = diff.magnitude;
-                _lastRodErrorMm = Mathf.Abs(len - _rigidRodLength) * 100f; // 1 unit = 100 mm
+                _lastRodErrorMm = Mathf.Abs(len - _rigidRodLength) * 100f;
                 if (len > 0.01f)
                 {
                     blackConnectingRodTransform.position = (bottom + top) * 0.5f;
