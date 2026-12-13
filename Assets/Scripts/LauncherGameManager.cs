@@ -19,7 +19,6 @@ namespace LauncherSim
         [SerializeField] private LauncherMechanism mechanism;
         [SerializeField] private MecanumChassisController chassis;
         [SerializeField] private LauncherCameraController cameraController;
-        [SerializeField] private LauncherAudio audioController;
 
         public event Action<GameState> OnStateChanged;
         public event Action OnTelemetryChanged;
@@ -32,7 +31,7 @@ namespace LauncherSim
         private static readonly float[] SpeedSteps = { 1.0f, 0.5f, 0.25f, 0.1f };
         private int _speedIndex = 0;
         private float _simSpeed = 1.0f;
-        private float _baseFixedDeltaTime = 0.01f;
+        private float _baseFixedDeltaTime = 1f / 60f;
 
         private GameState _state = GameState.Running;
         private int _shotsFired;
@@ -48,19 +47,19 @@ namespace LauncherSim
         public void BindSceneRefs(
             LauncherMechanism mech,
             MecanumChassisController chas,
-            LauncherCameraController cam,
-            LauncherAudio audioCtrl)
+            LauncherCameraController cam)
         {
             mechanism = mech;
             chassis = chas;
             cameraController = cam;
-            audioController = audioCtrl;
         }
 
         private void Awake()
         {
             Time.fixedDeltaTime = _baseFixedDeltaTime;
             Physics.gravity = new Vector3(0f, -45f, 0f);
+            AudioListener.volume = 0f;
+            AudioListener.pause = true;
         }
 
         private void OnEnable()
@@ -133,33 +132,20 @@ namespace LauncherSim
                 {
                     if (kb.spaceKey.wasPressedThisFrame) mechanism.TriggerSingleFireCycle();
                     if (kb.fKey.wasPressedThisFrame)
-                    {
                         mechanism.SetContinuousFire(!mechanism.ContinuousFireEnabled);
-                        if (audioController != null) audioController.PlayUiClick();
-                    }
                     if (kb.vKey.wasPressedThisFrame)
-                    {
                         mechanism.SetDefenseOscillating(!mechanism.DefenseOscillating);
-                        if (audioController != null) audioController.PlayUiClick();
-                    }
                     if (kb.lKey.wasPressedThisFrame)
-                    {
                         mechanism.SetLdrAutoFire(!mechanism.LdrAutoFireEnabled);
-                        if (audioController != null) audioController.PlayUiClick();
-                    }
                     if (kb.rKey.wasPressedThisFrame) mechanism.RefillMagazine();
                     if (kb.xKey.wasPressedThisFrame)
-                    {
                         mechanism.SetCutaway(!mechanism.CutawayEnabled);
-                        if (audioController != null) audioController.PlayUiClick();
-                    }
                 }
 
                 if (kb.tKey.wasPressedThisFrame) CycleSimSpeed();
                 if (kb.bKey.wasPressedThisFrame && chassis != null)
                 {
                     chassis.SetChassisLocked(!chassis.ChassisLocked);
-                    if (audioController != null) audioController.PlayUiClick();
                     NotifyTelemetry();
                 }
                 if (kb.gKey.wasPressedThisFrame) ResetRobotPose();
@@ -187,8 +173,6 @@ namespace LauncherSim
         public void SetState(GameState next)
         {
             _state = next;
-            bool paused = _state == GameState.Paused;
-            if (audioController != null) audioController.SetPausedDuck(paused);
             ApplyTimeScale();
             OnStateChanged?.Invoke(_state);
             NotifyTelemetry();
@@ -198,7 +182,6 @@ namespace LauncherSim
         {
             _speedIndex = (_speedIndex + 1) % SpeedSteps.Length;
             SetSimSpeed(SpeedSteps[_speedIndex]);
-            if (audioController != null) audioController.PlayUiClick();
         }
 
         public void SetSimSpeed(float scale)
@@ -214,7 +197,6 @@ namespace LauncherSim
         {
             if (cameraController != null)
                 cameraController.ApplyPreset(preset, instant: false);
-            if (audioController != null) audioController.PlayUiClick();
             NotifyTelemetry();
         }
 
@@ -222,14 +204,12 @@ namespace LauncherSim
         {
             if (chassis != null)
                 chassis.SetChassisLocked(!chassis.ChassisLocked);
-            if (audioController != null) audioController.PlayUiClick();
             NotifyTelemetry();
         }
 
         public void ResetRobotPose()
         {
             if (chassis != null) chassis.ResetPose();
-            if (audioController != null) audioController.PlayUiClick();
             NotifyTelemetry();
         }
 
@@ -250,7 +230,6 @@ namespace LauncherSim
 
         public void QuitApplication()
         {
-            if (audioController != null) audioController.PlayUiClick();
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else

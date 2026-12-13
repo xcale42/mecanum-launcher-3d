@@ -628,7 +628,7 @@ namespace LauncherSim
         }
 
         /// <summary>
-        /// Builds a realistic twisted silver iron binding wire loop (固定鐵絲) tying the lower TT motor to the frame.
+        /// Builds a realistic twisted silver iron binding wire loop tying the lower TT motor to the frame.
         /// </summary>
         public static Mesh CreateBindingWireMesh(string name, Vector3[] points, float wireRadius = 0.008f, int tubeSegs = 6)
         {

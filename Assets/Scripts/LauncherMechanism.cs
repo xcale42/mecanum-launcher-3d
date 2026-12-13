@@ -11,8 +11,8 @@ namespace LauncherSim
     }
 
     /// <summary>
-    /// v5 Exact Physical Kinematics & Dynamics for Team 14 Dual-Motor Attack & Defense Mechanism (ZERO VFX / ZERO camera shake):
-    ///   1. LOWER ATTACK 5-STAGE GEAR TRAIN (Matches sample.blend + physical photos + user A1):
+    /// Exact Physical Kinematics & Dynamics for the Dual-Motor Attack & Defense Mechanism (Zero VFX / Zero Audio):
+    ///   1. LOWER ATTACK 5-STAGE GEAR TRAIN:
     ///      - Bronze 28T (motor +Z shaft) -> meshes with 8T gray pinion (-28/8)
     ///      - Coaxial Z-axis 1-start helical worm gear -> 90-deg mesh with HORIZONTAL 24T gray intermediate gear (CCW, 1/24)
     ///      - Horizontal 24T intermediate gear -> meshes with HORIZONTAL Bottom 40T gray gear (CW, 24/40 => exact 40:1 overall!)
@@ -27,9 +27,8 @@ namespace LauncherSim
     /// </summary>
     public class LauncherMechanism : MonoBehaviour
     {
-        [Header("Prefabs & Audio (Pure Mechanical — Zero VFX)")]
+        [Header("Prefabs (Pure Mechanical - Zero VFX / Zero Audio)")]
         [SerializeField] private GameObject ballPrefab;
-        [SerializeField] private LauncherAudio audioController;
 
         [Header("Lower Attack 5-Stage Gear Train (Worm -> 24T -> Bottom 40T + Eccentric Top 40T + Axle-Colliding Crank + Pinned Rear Link)")]
         [SerializeField] private Transform lowerBrownGearTransform;
@@ -196,7 +195,6 @@ namespace LauncherSim
 
         public void BindParts(
             GameObject ballPref,
-            LauncherAudio audioCtrl,
             Transform brownGear,
             Transform wormPinion,
             Transform wormGear,
@@ -226,7 +224,6 @@ namespace LauncherSim
             Material xrayBlue)
         {
             ballPrefab = ballPref;
-            audioController = audioCtrl;
 
             lowerBrownGearTransform = brownGear;
             wormPinionTransform = wormPinion;
@@ -374,7 +371,6 @@ namespace LauncherSim
             }
 
             ApplyAllKinematics();
-            if (!silent && audioController != null) audioController.PlayUiClick();
             OnMechanismStateChanged?.Invoke();
         }
 
@@ -465,9 +461,6 @@ namespace LauncherSim
             if (!ChamberHasBall && _chamberDroppingBall == null)
                 StartGravityBallDrop(instant: silent);
 
-            if (added > 0 && !silent && audioController != null)
-                audioController.PlayFeedDrop();
-
             OnMechanismStateChanged?.Invoke();
         }
 
@@ -525,27 +518,37 @@ namespace LauncherSim
         private void Update()
         {
             float dt = Time.deltaTime;
-            if (dt <= 0f)
-            {
-                if (audioController != null) audioController.UpdateMotorLoops(0f, 0f, 0f);
-                return;
-            }
+            if (dt <= 0f) return;
 
-            // Fine 1-ms physics sub-stepping for stiff high-k spring + exact one-sided rigid cam contact!
-            int subSteps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.001f), 1, 24);
-            float subDt = dt / subSteps;
-            for (int s = 0; s < subSteps; s++)
+            // Only run high-rate sub-stepping when the lower attack drive or striker is actually active
+            bool attackBusy = _singleCycleActive
+                || _continuousFire
+                || (_ldrAutoFire && ChamberHasBall)
+                || Mathf.Abs(_manualLowerDir) > 0.01f
+                || _camRimEngaged
+                || _armedForImpact
+                || Mathf.Abs(_strikerAlphaDeg) > 0.05f
+                || Mathf.Abs(_strikerOmegaDeg) > 0.5f;
+
+            if (attackBusy)
             {
-                StepAttackEccentricRimPhysics(subDt);
+                int subSteps = Mathf.Clamp(Mathf.CeilToInt(dt / 0.002f), 1, 14);
+                float subDt = dt / subSteps;
+                for (int s = 0; s < subSteps; s++)
+                {
+                    StepAttackEccentricRimPhysics(subDt);
+                }
+            }
+            else
+            {
+                _lowerMotorRpm = 0f;
             }
 
             UpdateDefenseCrankRocker(dt);
             UpdateGravityBallFeed(dt);
-            ApplyAllKinematics();
+            if (attackBusy || _defenseOscillating || Mathf.Abs(_manualUpperDir) > 0.01f || _upperMotorRpm != 0f)
+                ApplyAllKinematics();
             UpdateLdrIndicator();
-
-            if (audioController != null)
-                audioController.UpdateMotorLoops(_lowerMotorRpm / 180f, _upperMotorRpm / 160f, Time.timeScale);
         }
 
         private void LateUpdate()
@@ -720,7 +723,6 @@ namespace LauncherSim
                         else if (_strikerAlphaDeg - _lastRatchetAlpha >= 4.0f)
                         {
                             _lastRatchetAlpha = _strikerAlphaDeg;
-                            if (audioController != null) audioController.PlaySpringTick(SpringStretch01);
                         }
                     }
                     else if (alphaReq >= -4.5f && alphaReq < _strikerAlphaDeg)
@@ -754,8 +756,6 @@ namespace LauncherSim
             if (_camRimEngaged && !inContactNow && _strikerAlphaDeg > 6.0f)
             {
                 _armedForImpact = true;
-                if (audioController != null)
-                    audioController.PlayStrikerFire(Mathf.InverseLerp(0.6f, 1.6f, _launchPower));
             }
             _camRimEngaged = inContactNow;
 
@@ -824,7 +824,7 @@ namespace LauncherSim
             rb.linearVelocity = worldDir * speed + chassisVel;
             rb.angularVelocity = transform.TransformDirection(new Vector3(26f * Mathf.Sqrt(_launchPower), 0f, 0f));
 
-            ball.Initialize(audioController);
+            ball.Initialize();
             ball.MarkLaunched(impactWorldPos, transform.forward, _robotColliders);
             _launchedBalls.Add(ball);
             OnBallLaunched?.Invoke(ball);
@@ -889,7 +889,6 @@ namespace LauncherSim
                         _dropBounceCount = 1;
                         _dropVelocityY = Mathf.Abs(_dropVelocityY) * 0.26f;
                         _chamberDroppingBall.localPosition = pos;
-                        if (audioController != null) audioController.PlayFeedDrop();
                     }
                     else
                     {
@@ -936,7 +935,7 @@ namespace LauncherSim
 
             var ball = ballGo.GetComponent<PingPongBall>();
             if (ball == null) ball = ballGo.AddComponent<PingPongBall>();
-            ball.Initialize(audioController);
+            ball.Initialize();
             _chamberBall = ball;
 
             if (instant)

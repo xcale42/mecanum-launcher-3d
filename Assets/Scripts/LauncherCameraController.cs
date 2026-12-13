@@ -18,7 +18,7 @@ namespace LauncherSim
         public enum CameraPreset
         {
             RobotOverview = 0,       // F1: Full 3/4 view of Mecanum chassis + upper Attack/Defense mechanism
-            TopDownEccentricCam = 1, // F2: Top-down compound-bow eccentric 40T cam view (matches 未命名.png!)
+            TopDownEccentricCam = 1, // F2: Top-down compound-bow eccentric 40T cam view
             Photo1BaffleSide = 2,    // F3: Photo 1 (-Z side): blue defense shield, worm gear, twin 40T gears, white cam
             Photo3SpringSide = 3,    // F4: Photo 3 (+Z firing exit side): twin red striker, spring, spoked crank & rod
             Photo2RearMotors = 4     // F5: Photo 2 (-X side): vertical & horizontal TT motors, zip tie, worm gear

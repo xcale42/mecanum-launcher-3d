@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
-    <title>Team 14 Mecanum Launcher 3D (WebGPU / WebGL)</title>
+    <title>Mecanum Ping-Pong Launcher 3D (WebGPU / WebGL)</title>
     <link rel="shortcut icon" href="TemplateData/favicon.ico">
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -12,7 +12,7 @@
         height: 100%;
         overflow: hidden;
         background: #0f172a;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         color: #f1f5f9;
       }
       #unity-container {
@@ -92,7 +92,7 @@
     </div>
 
     <div id="loading-overlay">
-      <div class="title">Team 14 Mecanum Launcher 3D</div>
+      <div class="title">Mecanum Ping-Pong Launcher 3D</div>
       <div id="gpu-badge" class="badge">Detecting Graphics API...</div>
       <div class="bar-track"><div id="bar-fill"></div></div>
       <div id="progress-text">Loading 0%</div>
@@ -144,9 +144,10 @@
         frameworkUrl: buildUrl + "/docs.framework.js.unityweb",
         codeUrl: buildUrl + "/docs.wasm.unityweb",
         streamingAssetsUrl: "StreamingAssets",
-        companyName: "Team14 Robotics",
-        productName: "Team14 Mecanum Mechanism 3D",
+        companyName: "MecanumRobotics",
+        productName: "Mecanum Ping-Pong Launcher 3D",
         productVersion: "1.0.0",
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
         showBanner: unityShowBanner
       };
 

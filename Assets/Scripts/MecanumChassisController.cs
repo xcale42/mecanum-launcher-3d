@@ -3,7 +3,7 @@ using UnityEngine;
 namespace LauncherSim
 {
     /// <summary>
-    /// Team 14 Mecanum 4-wheel omnidirectional chassis controller.
+    /// Mecanum 4-wheel omnidirectional chassis controller.
     /// Uses the exact inverse-kinematics mixing equations from mecanum.ino:
     ///   FL = y + x + r
     ///   FR = y - x - r
@@ -106,7 +106,7 @@ namespace LauncherSim
             if (Mathf.Abs(_curY) < 0.004f) _curY = 0f;
             if (Mathf.Abs(_curR) < 0.004f) _curR = 0f;
 
-            // Exact Team 14 Mecanum wheel mixing from mecanum.ino
+            // Standard Mecanum wheel mixing from mecanum.ino
             float mFL = _curY + _curX + _curR;
             float mFR = _curY - _curX - _curR;
             float mRL = _curY - _curX + _curR;
@@ -137,7 +137,7 @@ namespace LauncherSim
 
             if (!_chassisLocked && (Mathf.Abs(_curX) > 0f || Mathf.Abs(_curY) > 0f || Mathf.Abs(_curR) > 0f))
             {
-                // Local +Z = Robot Forward (Photo 1 的後方 / firing direction), Local +X = Robot Right
+                // Local +Z = Robot Forward (firing direction), Local +X = Robot Right
                 Vector3 localVel = new Vector3(_curX, 0f, _curY) * maxLinearSpeed;
                 Vector3 worldVel = transform.TransformDirection(localVel);
                 VelocityWorld = worldVel;

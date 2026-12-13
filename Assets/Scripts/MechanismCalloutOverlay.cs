@@ -76,6 +76,11 @@ namespace LauncherSim
         private readonly List<GroupVisual> _groups = new List<GroupVisual>();
         private readonly List<GroupVisual> _leftGroups = new List<GroupVisual>();
         private readonly List<GroupVisual> _rightGroups = new List<GroupVisual>();
+        private readonly List<GroupVisual> _activeGroups = new List<GroupVisual>();
+        private Vector3 _lastLayoutCamPos;
+        private Quaternion _lastLayoutCamRot;
+        private Vector2 _lastLayoutCanvasSize;
+        private bool _layoutDirty = true;
 
         private const float CardWidth = 340f;
         private const float HeaderHeight = 36f;
@@ -368,10 +373,30 @@ namespace LauncherSim
             if (_alpha <= 0.005f)
             {
                 ActiveLabelCount = 0;
+                _layoutDirty = true;
                 return;
             }
 
-            UpdateGroupedLayout();
+            Camera cam = Camera.main;
+            if (cam != null && _canvasRt != null)
+            {
+                Vector3 cPos = cam.transform.position;
+                Quaternion cRot = cam.transform.rotation;
+                Vector2 cSize = _canvasRt.rect.size;
+                bool viewChanged = _layoutDirty
+                    || (cPos - _lastLayoutCamPos).sqrMagnitude > 1e-6f
+                    || Quaternion.Angle(cRot, _lastLayoutCamRot) > 0.01f
+                    || (cSize - _lastLayoutCanvasSize).sqrMagnitude > 0.25f;
+
+                if (viewChanged)
+                {
+                    _lastLayoutCamPos = cPos;
+                    _lastLayoutCamRot = cRot;
+                    _lastLayoutCanvasSize = cSize;
+                    _layoutDirty = false;
+                    UpdateGroupedLayout();
+                }
+            }
         }
 
         private bool EvaluateCompletelyStationary()
@@ -425,9 +450,9 @@ namespace LauncherSim
 
             _leftGroups.Clear();
             _rightGroups.Clear();
+            _activeGroups.Clear();
 
             int totalVisible = 0;
-            var activeGroups = new List<GroupVisual>();
 
             for (int g = 0; g < _groups.Count; g++)
             {
@@ -480,7 +505,7 @@ namespace LauncherSim
                     gv.centroid = sum / gv.visibleItems;
                     gv.cardHeight = HeaderHeight + gv.visibleItems * RowHeight + CardPadBottom;
                     gv.cardRt.sizeDelta = new Vector2(gv.cardWidth, gv.cardHeight);
-                    activeGroups.Add(gv);
+                    _activeGroups.Add(gv);
                 }
                 else
                 {
@@ -489,15 +514,15 @@ namespace LauncherSim
             }
 
             ActiveLabelCount = totalVisible;
-            if (activeGroups.Count == 0) return;
+            if (_activeGroups.Count == 0) return;
 
             // Assign the leftmost half of subsystem groups to Left column, rightmost half to Right column!
-            activeGroups.Sort((a, b) => a.centroid.x.CompareTo(b.centroid.x));
-            int leftCount = activeGroups.Count / 2;
-            for (int i = 0; i < activeGroups.Count; i++)
+            _activeGroups.Sort((a, b) => a.centroid.x.CompareTo(b.centroid.x));
+            int leftCount = _activeGroups.Count / 2;
+            for (int i = 0; i < _activeGroups.Count; i++)
             {
-                if (i < leftCount) _leftGroups.Add(activeGroups[i]);
-                else _rightGroups.Add(activeGroups[i]);
+                if (i < leftCount) _leftGroups.Add(_activeGroups[i]);
+                else _rightGroups.Add(_activeGroups[i]);
             }
 
             float leftCenterX = -halfW + CardWidth * 0.5f + 34f;

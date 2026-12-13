@@ -7,8 +7,8 @@ namespace LauncherSim
     /// Realistic 40mm celluloid ping-pong ball physics (1 Unity unit = 10 cm):
     /// - Quadratic aerodynamic drag & Magnus topspin curve in FixedUpdate
     /// - Clean exit grace window so the ball clears the circular cradle socket smoothly
-    /// - Real collision response with arena floor, rails, robot shield, and other ping-pong balls
-    /// - Tracks horizontal launch range & plays hollow bounce SFX
+    /// - Real collision response with arena floor, goal frame, goal net, robot shield, and other balls
+    /// - Tracks horizontal launch range on first floor contact
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     [RequireComponent(typeof(SphereCollider))]
@@ -18,15 +18,13 @@ namespace LauncherSim
 
         private Rigidbody _rb;
         private SphereCollider _col;
-        private LauncherAudio _audio;
         private Vector3 _launchOrigin;
         private Vector3 _launchForwardXZ;
         private bool _launched;
         private bool _recordedLanding;
         private int _floorBounceCount;
         private float _launchTime;
-        private float _lastBounceSoundTime;
-        private float _maxLifetime = 14f;
+        private float _maxLifetime = 8f;
         private Collider[] _ignoredLaunchColliders;
         private bool _reEnabledLaunchColliders;
 
@@ -40,9 +38,8 @@ namespace LauncherSim
         public Rigidbody Body => _rb != null ? _rb : (_rb = GetComponent<Rigidbody>());
         public SphereCollider SphereCol => _col != null ? _col : (_col = GetComponent<SphereCollider>());
 
-        public void Initialize(LauncherAudio audioCtrl)
+        public void Initialize()
         {
-            _audio = audioCtrl;
             if (_rb == null) _rb = GetComponent<Rigidbody>();
             if (_col == null) _col = GetComponent<SphereCollider>();
         }
@@ -165,14 +162,6 @@ namespace LauncherSim
                 Vector3 vTan = Vector3.ProjectOnPlane(_rb.linearVelocity, n);
                 Vector3 spinAdd = Vector3.Cross(n, vTan) * 1.4f;
                 _rb.angularVelocity = Vector3.Lerp(_rb.angularVelocity, spinAdd, 0.35f);
-            }
-
-            if (Time.time - _lastBounceSoundTime > 0.04f)
-            {
-                _lastBounceSoundTime = Time.time;
-                float vol = Mathf.Clamp01((speed - 0.4f) / 13f);
-                if (_audio != null)
-                    _audio.PlayBallBounce(transform.position, vol);
             }
         }
     }
