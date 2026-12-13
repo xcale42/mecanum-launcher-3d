@@ -31,12 +31,16 @@ namespace LauncherSim
         [SerializeField] private GameObject ballPrefab;
         [SerializeField] private LauncherAudio audioController;
 
-        [Header("Lower Attack 5-Stage Gear Train (Worm -> 24T -> Bottom 40T + Edge-Pinned Eccentric Top 40T)")]
+        [Header("Lower Attack 5-Stage Gear Train (Worm -> 24T -> Bottom 40T + Eccentric Top 40T + Axle-Colliding Crank + Pinned Rear Link)")]
         [SerializeField] private Transform lowerBrownGearTransform;
         [SerializeField] private Transform wormPinionTransform;
         [SerializeField] private Transform wormGearTransform;
-        [SerializeField] private Transform intermediateGear24Transform; // NEW: Horizontal 24T between worm & bottom 40T!
-        [SerializeField] private Transform gear40BottomPivot;           // Fixed vertical axle driving edge-pinned eccentric top 40T!
+        [SerializeField] private Transform intermediateGear24Transform; // Horizontal 24T between worm & bottom 40T
+        [SerializeField] private Transform gear40BottomPivot;           // Fixed vertical axle A driving edge-pinned eccentric top 40T
+        [SerializeField] private Transform camCrankBeamPivot;           // Separate 7-hole short red beam pinned at P_in on Top 40T (only collides with Axle A!)
+        [SerializeField] private Transform camCrankHingePin;            // Outer hinge pin V on Striker_CamCrankBeam
+        [SerializeField] private Transform rearCouplerBeamPivot;        // Rigid rear long red beam pinned at BOTH V and T (Striker_RedHeadBlock)!
+        [SerializeField] private Transform strikerHeadGuidePin;         // Revolute pin T on Striker_RedHeadBlock
         [SerializeField] private Transform redStrikerPivot;
         [SerializeField] private DynamicCoilSpring coilSpring;
 
@@ -62,30 +66,32 @@ namespace LauncherSim
 
         [Header("Exact Physical Geometry Constants (DualMotorLauncher Local Space, 1 unit = 10 cm)")]
         [SerializeField] private int maxMagazineCapacity = 4;
-        [SerializeField] private Vector2 strikerPivotXZ = new Vector2(-0.265f, 0.055f); // C = Cylinder.004 (clears Top 40T by 15 mm!)
-        [SerializeField] private Vector2 gear40CenterXZ = new Vector2(0.080f, -0.184f); // A = Cylinder.001 (exact 0.3405 pitch mesh w/ Inter24!)
-        [SerializeField] private float top40Eccentricity = 0.156f;     // Exact sample.blend 0.694 * R_40 (R_40 = 0.225)!
-        [SerializeField] private float camRimContactRadius = 0.247f;   // Top 40T outer radius (0.225) + Cylinder.003 pin radius (0.022)
-        [SerializeField] private float followerTipLength = 0.655f;     // Compact 7-hole red beam (Cube) staying cleanly over green baseplate!
-        [SerializeField] private float followerRestAngleDeg = 43.0f;   // Exact ~43 deg V-angle to straight Cube.001 (clears Cylinder.001 by 6+ mm!)
-        [SerializeField] private float camHomeOffsetDeg = 330.0f;      // Clean air gap behind Cylinder.003 at rest; engages within 15 deg CW!
-        [SerializeField] private float maxStrikerDrawDeg = 28.5f;
+        [SerializeField] private Vector2 strikerPivotXZ = new Vector2(-0.265f, 0.055f); // Fixed mast pivot P_front
+        [SerializeField] private Vector2 gear40CenterXZ = new Vector2(0.080f, -0.184f); // Fixed black axle A (Axle_Bottom40_MainDrive)
+        [SerializeField] private float innerPinOrbitRadius = 0.312f;    // P_in orbit radius on Eccentric Top 40T around A
+        [SerializeField] private float shortCrankLength = 0.480f;       // Rigid pin-to-pin length P_in -> V
+        [SerializeField] private float rearCouplerLength = 0.995f;      // Rigid pin-to-pin length V -> T (exact 0.000 mm pen & pin error!)
+        [SerializeField] private float axleCollisionRadius = 0.053f;    // Axle A radius (0.021) + half beam width (0.032)
+        [SerializeField] private float strikerHeadRadius = 1.2304f;     // Dist from P_front to T on Striker_RedHeadBlock
+        [SerializeField] private float strikerHeadRestAngleDeg = 5.36f; // Rest CW angle from +X to T(0)
+        [SerializeField] private float camHomeOffsetDeg = 180.0f;       // Home pose on CW side of Axle A, engages within 45 deg CW!
+        [SerializeField] private float maxStrikerDrawDeg = 23.1f;
         [SerializeField] private float camRevPerSecond = 0.68f;
 
-        // Exact Rigid Crank-Rocker Geometry (XY plane at Z = +0.26)
+        // Exact Rigid Crank-Rocker Geometry (XY plane at Z = +0.18)
         [SerializeField] private Vector2 crankCenterXY = new Vector2(-0.44f, 0.73f);
         [SerializeField] private float crankPinRadius = 0.072f;
         [SerializeField] private Vector2 bluePivotXY = new Vector2(-0.50f, 1.48f);
         [SerializeField] private float bluePinArmRadius = 0.190f;
         [SerializeField] private float parallelogramArmLength = 0.540f;
-        [SerializeField] private float parallelogramNeutralDeg = -16.0f;
+        [SerializeField] private float parallelogramNeutralDeg = -18.0f;
 
         // High-Stiffness Spring-Mass-Damper ODE & Powerful Launch Physics (wn = 78 rad/s!)
         [SerializeField] private float springNaturalFreq = 78f;        // rad/s (high spring constant k!)
         [SerializeField] private float springDampingRatio = 0.24f;     // Snappy, energetic mechanical rebound
         [SerializeField] private float springPreloadEqDeg = -4.0f;     // Forward spring preload for peak speed at impact
-        [SerializeField] private float baseLaunchSpeed = 18.5f;        // units/s at 1.0x k (strong high-k launch!)
-        [SerializeField] private float launchElevationDeg = 9.0f;
+        [SerializeField] private float baseLaunchSpeed = 20.5f;        // units/s at 1.0x k (strong high-k pop out of circular socket!)
+        [SerializeField] private float launchElevationDeg = 12.5f;     // Natural upward pop clearing the circular cradle hole rim
 
         public event Action<PingPongBall> OnBallLaunched;
         public event Action OnMechanismStateChanged;
@@ -102,7 +108,29 @@ namespace LauncherSim
         public bool CamEngaged => _camRimEngaged;
         public int MagazineCount => _magazineBalls.Count;
         public int MaxMagazineCapacity => maxMagazineCapacity;
-        public bool ChamberHasBall => _chamberBall != null && !_chamberBall.IsLaunched;
+        public bool ChamberHasBall =>
+            _chamberBall != null
+            && !_chamberBall.IsLaunched
+            && _chamberDroppingBall == null
+            && chamberRestPoint != null
+            && _chamberBall.transform.parent == chamberRestPoint
+            && Vector3.Distance(_chamberBall.transform.position, chamberRestPoint.position) <= 0.12f;
+        public bool IsReloading => _chamberDroppingBall != null || _chamberRefillDelay > 0f;
+        public bool HasActiveFlyingBall
+        {
+            get
+            {
+                for (int i = _launchedBalls.Count - 1; i >= 0; i--)
+                {
+                    var b = _launchedBalls[i];
+                    if (b == null) { _launchedBalls.RemoveAt(i); continue; }
+                    // Only pre-landing airborne balls count; post-landing bounces do NOT block callout labels
+                    if (!b.HasLanded && b.Body != null && b.Body.linearVelocity.sqrMagnitude > 0.15f)
+                        return true;
+                }
+                return false;
+            }
+        }
         public bool LdrBallDetected => ChamberHasBall;
         public bool LdrAutoFireEnabled => _ldrAutoFire;
         public bool ContinuousFireEnabled => _continuousFire;
@@ -133,6 +161,9 @@ namespace LauncherSim
         private float _maxCamPenetrationMm;
         private float _lowerMotorRpm;
         private float _launchPower = 1.0f;
+        private Vector2 _currentHingeV;
+        private float _prevBeamAngleDeg;
+        private bool _hingeInitialized;
 
         // Upper Defense Rigid Crank-Rocker State
         private bool _defenseOscillating;
@@ -150,10 +181,14 @@ namespace LauncherSim
         private bool _posesCached;
 
         private readonly List<GameObject> _magazineBalls = new List<GameObject>();
+        private readonly List<PingPongBall> _launchedBalls = new List<PingPongBall>();
         private PingPongBall _chamberBall;
         private Transform _chamberDroppingBall;
         private float _dropVelocityY;
+        private int _dropBounceCount;
         private float _chamberRefillDelay;
+        private MecanumChassisController _parentChassis;
+        private Collider[] _robotColliders;
 
         private MaterialPropertyBlock _ldrMpb;
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -167,6 +202,10 @@ namespace LauncherSim
             Transform wormGear,
             Transform interGear24,
             Transform gear40Bottom,
+            Transform crankBeam,
+            Transform crankHingeV,
+            Transform rearCoupler,
+            Transform headGuideT,
             Transform strikerPiv,
             DynamicCoilSpring spring,
             Transform upperWhiteCam,
@@ -194,6 +233,10 @@ namespace LauncherSim
             wormGearTransform = wormGear;
             intermediateGear24Transform = interGear24;
             gear40BottomPivot = gear40Bottom;
+            camCrankBeamPivot = crankBeam;
+            camCrankHingePin = crankHingeV;
+            rearCouplerBeamPivot = rearCoupler;
+            strikerHeadGuidePin = headGuideT;
             redStrikerPivot = strikerPiv;
             coilSpring = spring;
 
@@ -219,15 +262,73 @@ namespace LauncherSim
         private void Awake()
         {
             _ldrMpb = new MaterialPropertyBlock();
+            _parentChassis = GetComponentInParent<MecanumChassisController>();
+            _robotColliders = transform.root.GetComponentsInChildren<Collider>(true);
             CacheBasePoses();
             ComputeConstantRigidRodLength();
+            InitializeHingeState();
         }
 
         private void Start()
         {
             CacheBasePoses();
             ComputeConstantRigidRodLength();
+            InitializeHingeState();
             SetOperationMode(RobotOperationMode.Attack, silent: true);
+        }
+
+        private void InitializeHingeState()
+        {
+            float psiRad = (_gear40CwDeg + camHomeOffsetDeg) * Mathf.Deg2Rad;
+            Vector2 pIn = gear40CenterXZ + new Vector2(Mathf.Cos(psiRad), -Mathf.Sin(psiRad)) * innerPinOrbitRadius;
+            float angPA = Mathf.Atan2(-(gear40CenterXZ.y - pIn.y), gear40CenterXZ.x - pIn.x) * Mathf.Rad2Deg;
+            float deltaDeg = Mathf.Asin(Mathf.Clamp(axleCollisionRadius / Mathf.Max(0.01f, innerPinOrbitRadius), 0f, 0.99f)) * Mathf.Rad2Deg;
+            Vector2 tPos = ComputeStrikerHeadXZ(_strikerAlphaDeg);
+            if (SolveCircleCircle(pIn, shortCrankLength, tPos, rearCouplerLength, out Vector2 v1, out Vector2 v2))
+            {
+                float d1 = Mathf.DeltaAngle(angPA, Mathf.Atan2(-(v1.y - pIn.y), v1.x - pIn.x) * Mathf.Rad2Deg);
+                float d2 = Mathf.DeltaAngle(angPA, Mathf.Atan2(-(v2.y - pIn.y), v2.x - pIn.x) * Mathf.Rad2Deg);
+                // Pick the physical branch on the CW side of Axle A (d >= deltaDeg) so Axle A acts as fulcrum when rotating CW!
+                bool ok1 = d1 >= deltaDeg;
+                bool ok2 = d2 >= deltaDeg;
+                if (ok1 && !ok2) _currentHingeV = v1;
+                else if (ok2 && !ok1) _currentHingeV = v2;
+                else _currentHingeV = (Mathf.Abs(d1) >= Mathf.Abs(d2)) ? v1 : v2;
+            }
+            else
+            {
+                float r = (angPA + deltaDeg + 10f) * Mathf.Deg2Rad;
+                _currentHingeV = pIn + new Vector2(Mathf.Cos(r), -Mathf.Sin(r)) * shortCrankLength;
+            }
+            _prevBeamAngleDeg = Mathf.Atan2(-(_currentHingeV.y - pIn.y), _currentHingeV.x - pIn.x) * Mathf.Rad2Deg;
+            _hingeInitialized = true;
+        }
+
+        private Vector2 ComputeStrikerHeadXZ(float alphaDeg)
+        {
+            float thRad = (strikerHeadRestAngleDeg + alphaDeg) * Mathf.Deg2Rad;
+            return new Vector2(
+                strikerPivotXZ.x + strikerHeadRadius * Mathf.Cos(thRad),
+                strikerPivotXZ.y - strikerHeadRadius * Mathf.Sin(thRad));
+        }
+
+        private static bool SolveCircleCircle(Vector2 c0, float r0, Vector2 c1, float r1, out Vector2 pA, out Vector2 pB)
+        {
+            Vector2 d = c1 - c0;
+            float dist = d.magnitude;
+            if (dist < 0.0001f || dist > r0 + r1 || dist < Mathf.Abs(r0 - r1))
+            {
+                pA = c0 + (dist > 0.0001f ? d / dist : Vector2.right) * r0;
+                pB = pA;
+                return false;
+            }
+            float a = (r0 * r0 - r1 * r1 + dist * dist) / (2f * dist);
+            float h = Mathf.Sqrt(Mathf.Max(0f, r0 * r0 - a * a));
+            Vector2 mid = c0 + d * (a / dist);
+            Vector2 perp = new Vector2(-d.y / dist, d.x / dist);
+            pA = mid + perp * h;
+            pB = mid - perp * h;
+            return true;
         }
 
         private void CacheBasePoses()
@@ -348,9 +449,15 @@ namespace LauncherSim
                 {
                     rb.isKinematic = true;
                     rb.detectCollisions = false;
+                    rb.interpolation = RigidbodyInterpolation.None;
                 }
                 int idx = _magazineBalls.Count;
-                ball.transform.localPosition = new Vector3(0f, idx * 0.402f + 0.14f, 0f);
+                ball.transform.localPosition = new Vector3(0f, idx * 0.408f + 0.19f, 0f);
+                if (rb != null)
+                {
+                    rb.position = ball.transform.position;
+                    rb.rotation = ball.transform.rotation;
+                }
                 _magazineBalls.Add(ball);
                 added++;
             }
@@ -381,13 +488,16 @@ namespace LauncherSim
             _armedForImpact = false;
             _maxCamPenetrationMm = 0f;
             _upperCrankDeg = 0f;
+            InitializeHingeState();
 
             var allBalls = FindObjectsByType<PingPongBall>(FindObjectsSortMode.None);
             foreach (var b in allBalls)
                 if (b != null) Destroy(b.gameObject);
             _magazineBalls.Clear();
+            _launchedBalls.Clear();
             _chamberBall = null;
             _chamberDroppingBall = null;
+            _chamberRefillDelay = 0f;
 
             SetOperationMode(RobotOperationMode.Attack, silent: true);
         }
@@ -438,6 +548,60 @@ namespace LauncherSim
                 audioController.UpdateMotorLoops(_lowerMotorRpm / 180f, _upperMotorRpm / 160f, Time.timeScale);
         }
 
+        private void LateUpdate()
+        {
+            // Runs AFTER MecanumChassisController.Update() so seated & hopper balls stay 100% locked
+            // to the moving/rotating robot with ZERO Rigidbody lag or detachment!
+            if (_chamberBall != null && !_chamberBall.IsLaunched && _chamberDroppingBall == null && chamberRestPoint != null)
+            {
+                bool stillOnCradle = _chamberBall.transform.parent == chamberRestPoint
+                                     && Vector3.Distance(_chamberBall.transform.position, chamberRestPoint.position) <= 0.12f;
+                if (stillOnCradle)
+                {
+                    _chamberBall.transform.localPosition = Vector3.zero;
+                    _chamberBall.transform.localRotation = Quaternion.identity;
+                    Rigidbody rb = _chamberBall.Body;
+                    if (rb != null)
+                    {
+                        rb.interpolation = RigidbodyInterpolation.None;
+                        rb.isKinematic = true;
+                        rb.position = _chamberBall.transform.position;
+                        rb.rotation = _chamberBall.transform.rotation;
+                    }
+                }
+                else
+                {
+                    // Ball has physically left the launch cradle: detach reference so it can NEVER be fired remotely!
+                    _chamberBall = null;
+                    OnMechanismStateChanged?.Invoke();
+                }
+            }
+
+            if (_chamberDroppingBall != null)
+            {
+                var dropRb = _chamberDroppingBall.GetComponent<Rigidbody>();
+                if (dropRb != null)
+                {
+                    dropRb.interpolation = RigidbodyInterpolation.None;
+                    dropRb.position = _chamberDroppingBall.position;
+                    dropRb.rotation = _chamberDroppingBall.rotation;
+                }
+            }
+
+            for (int i = 0; i < _magazineBalls.Count; i++)
+            {
+                GameObject b = _magazineBalls[i];
+                if (b == null) continue;
+                var rb = b.GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.interpolation = RigidbodyInterpolation.None;
+                    rb.position = b.transform.position;
+                    rb.rotation = b.transform.rotation;
+                }
+            }
+        }
+
         private void StepAttackEccentricRimPhysics(float dt)
         {
             _lowerMotorRpm = 0f;
@@ -486,8 +650,9 @@ namespace LauncherSim
                 _wormAngleDeg = _gear40CwDeg * 40f;
             }
 
-            // --- EXACT 1-MS NEWTONIAN ONE-SIDED RIGID-BODY CONTACT SOLVER (sample.blend + A1!) ---
-            // Step 1: Unconstrained 2nd-order Hooke's Law spring-mass-damper ODE (wn = 78 rad/s * sqrt(k))
+            // --- EXACT 1-MS RIGID 2-LINK CHAIN (P_in -> V -> T) WITH ONE-SIDED AXLE A PHYSICAL COLLISION ---
+            if (!_hingeInitialized) InitializeHingeState();
+
             float prevAlpha = _strikerAlphaDeg;
             float wn = springNaturalFreq * Mathf.Sqrt(_launchPower);
             float eqDeg = _armedForImpact ? springPreloadEqDeg : 0f;
@@ -502,55 +667,91 @@ namespace LauncherSim
                 _strikerOmegaDeg = Mathf.Abs(_strikerOmegaDeg) * 0.20f;
             }
 
-            // Step 2: Exact Euclidean circle-circle contact between:
-            //   - Eccentric Top 40T disk (center E(psi), radius R_40 = 0.225) keyed onto Bottom 40T axle A
-            //   - Downward silver tip pin Cylinder.003 (radius R_pin = 0.022) orbiting pivot C at followerTipLength = 0.655
             float psiRad = (_gear40CwDeg + camHomeOffsetDeg) * Mathf.Deg2Rad;
-            Vector2 top40CenterXZ = new Vector2(
-                gear40CenterXZ.x + top40Eccentricity * Mathf.Cos(psiRad),
-                gear40CenterXZ.y - top40Eccentricity * Mathf.Sin(psiRad));
+            Vector2 pIn = gear40CenterXZ + new Vector2(Mathf.Cos(psiRad), -Mathf.Sin(psiRad)) * innerPinOrbitRadius;
+            float angPA = Mathf.Atan2(-(gear40CenterXZ.y - pIn.y), gear40CenterXZ.x - pIn.x) * Mathf.Rad2Deg;
+            float deltaDeg = Mathf.Asin(Mathf.Clamp(axleCollisionRadius / Mathf.Max(0.01f, innerPinOrbitRadius), 0f, 0.99f)) * Mathf.Rad2Deg;
 
-            Vector2 pe = top40CenterXZ - strikerPivotXZ;
-            float dPE = pe.magnitude;
-            bool rimCanReachTip = (dPE + camRimContactRadius) >= followerTipLength && Mathf.Abs(dPE - camRimContactRadius) <= followerTipLength;
+            // Step 1: Solve unconstrained pinned 2-link chain P_in -> V_free -> T(alpha)
+            Vector2 tFree = ComputeStrikerHeadXZ(_strikerAlphaDeg);
+            Vector2 vFree = _currentHingeV;
+            if (SolveCircleCircle(pIn, shortCrankLength, tFree, rearCouplerLength, out Vector2 v1, out Vector2 v2))
+            {
+                vFree = (Vector2.SqrMagnitude(v1 - _currentHingeV) <= Vector2.SqrMagnitude(v2 - _currentHingeV)) ? v1 : v2;
+            }
+
+            float angPVFree = Mathf.Atan2(-(vFree.y - pIn.y), vFree.x - pIn.x) * Mathf.Rad2Deg;
+            float diffPrev = Mathf.DeltaAngle(angPA, _prevBeamAngleDeg);
+            float diffFree = Mathf.DeltaAngle(angPA, angPVFree);
+
+            // Step 2: One-sided physical collision between Striker_CamCrankBeam (P_in -> V) and Axle_Bottom40_MainDrive (A)
+            bool collidingWithAxle = (diffPrev >= 0f && diffFree < deltaDeg && diffFree > -90f);
             bool inContactNow = false;
 
-            if (rimCanReachTip)
+            if (collidingWithAxle)
             {
-                float betaEDeg = Mathf.Atan2(-pe.y, pe.x) * Mathf.Rad2Deg; // CW from +X
-                float cosGamma = Mathf.Clamp(
-                    (dPE * dPE + followerTipLength * followerTipLength - camRimContactRadius * camRimContactRadius)
-                    / Mathf.Max(0.0001f, 2f * dPE * followerTipLength),
-                    -1f, 1f);
-                float gammaDeg = Mathf.Acos(cosGamma) * Mathf.Rad2Deg;
+                // Clamp Striker_CamCrankBeam tangentially against Axle A (0.000 mm penetration!)
+                float angClamped = angPA + deltaDeg;
+                float clampedRad = angClamped * Mathf.Deg2Rad;
+                Vector2 vClamped = pIn + new Vector2(Mathf.Cos(clampedRad), -Mathf.Sin(clampedRad)) * shortCrankLength;
 
-                float alphaMinBlock = (betaEDeg - gammaDeg) - followerRestAngleDeg;
-                float alphaMaxBlock = (betaEDeg + gammaDeg) - followerRestAngleDeg;
-
-                // One-sided rigid contact on Top 40T's CW driving face: ZERO penetration, ZERO artificial lock!
-                if (prevAlpha >= alphaMinBlock - 1.0f && _strikerAlphaDeg < alphaMaxBlock)
+                // Solve rigid pinned rear beam (V_clamped -> T) intersecting striker arc (P_front, L_arm)
+                if (SolveCircleCircle(strikerPivotXZ, strikerHeadRadius, vClamped, rearCouplerLength, out Vector2 tA, out Vector2 tB))
                 {
-                    _strikerAlphaDeg = alphaMaxBlock;
-                    float rimOmega = (_strikerAlphaDeg - prevAlpha) / Mathf.Max(0.0001f, dt);
-                    if (_strikerOmegaDeg < rimOmega)
-                        _strikerOmegaDeg = rimOmega;
-                    inContactNow = true;
+                    float alphaA = Mathf.DeltaAngle(strikerHeadRestAngleDeg, Mathf.Atan2(-(tA.y - strikerPivotXZ.y), tA.x - strikerPivotXZ.x) * Mathf.Rad2Deg);
+                    float alphaB = Mathf.DeltaAngle(strikerHeadRestAngleDeg, Mathf.Atan2(-(tB.y - strikerPivotXZ.y), tB.x - strikerPivotXZ.x) * Mathf.Rad2Deg);
+                    float alphaReq = (Mathf.Abs(alphaA - _strikerAlphaDeg) <= Mathf.Abs(alphaB - _strikerAlphaDeg)) ? alphaA : alphaB;
 
-                    if (!_camRimEngaged)
+                    if (alphaReq >= _strikerAlphaDeg && alphaReq < 38f)
                     {
-                        _armedForImpact = false;
-                        _lastRatchetAlpha = _strikerAlphaDeg;
+                        _strikerAlphaDeg = alphaReq;
+                        float drawOmega = (_strikerAlphaDeg - prevAlpha) / Mathf.Max(0.0001f, dt);
+                        if (_strikerOmegaDeg < drawOmega)
+                            _strikerOmegaDeg = drawOmega;
+                        _currentHingeV = vClamped;
+                        _prevBeamAngleDeg = angClamped;
+                        inContactNow = true;
+
+                        if (!_camRimEngaged)
+                        {
+                            _armedForImpact = false;
+                            _lastRatchetAlpha = _strikerAlphaDeg;
+                        }
+                        else if (_strikerAlphaDeg - _lastRatchetAlpha >= 4.0f)
+                        {
+                            _lastRatchetAlpha = _strikerAlphaDeg;
+                            if (audioController != null) audioController.PlaySpringTick(SpringStretch01);
+                        }
                     }
-                    else if (_strikerAlphaDeg - _lastRatchetAlpha >= 5.0f)
+                    else if (alphaReq >= -4.5f && alphaReq < _strikerAlphaDeg)
                     {
-                        _lastRatchetAlpha = _strikerAlphaDeg;
-                        if (audioController != null) audioController.PlaySpringTick(SpringStretch01);
+                        // Over-center natural release: beam detaches to the clear exact circle-circle intersection (0.000 mm pin error!)
+                        if (SolveCircleCircle(pIn, shortCrankLength, tFree, rearCouplerLength, out Vector2 o1, out Vector2 o2))
+                        {
+                            float do1 = Mathf.DeltaAngle(angPA, Mathf.Atan2(-(o1.y - pIn.y), o1.x - pIn.x) * Mathf.Rad2Deg);
+                            float do2 = Mathf.DeltaAngle(angPA, Mathf.Atan2(-(o2.y - pIn.y), o2.x - pIn.x) * Mathf.Rad2Deg);
+                            Vector2 pick = (Mathf.Abs(do1) >= Mathf.Abs(do2)) ? o1 : o2;
+                            _currentHingeV = pick;
+                            _prevBeamAngleDeg = Mathf.Atan2(-(pick.y - pIn.y), pick.x - pIn.x) * Mathf.Rad2Deg;
+                        }
+                    }
+                    else
+                    {
+                        // Follow rigid constraint cleanly down to mechanical bumper (-4.5 deg) with 0.000 mm error
+                        _strikerAlphaDeg = Mathf.Max(-4.5f, alphaReq);
+                        _currentHingeV = vClamped;
+                        _prevBeamAngleDeg = angClamped;
                     }
                 }
             }
+            else
+            {
+                _currentHingeV = vFree;
+                _prevBeamAngleDeg = angPVFree;
+            }
 
-            // Natural Newtonian lift-off when gamma -> 0 and Top 40T drops away faster than spring acceleration!
-            if (_camRimEngaged && !inContactNow && _strikerAlphaDeg > 8.0f)
+            // Natural snap release when Striker_CamCrankBeam separates from Axle A after draw!
+            if (_camRimEngaged && !inContactNow && _strikerAlphaDeg > 6.0f)
             {
                 _armedForImpact = true;
                 if (audioController != null)
@@ -558,7 +759,7 @@ namespace LauncherSim
             }
             _camRimEngaged = inContactNow;
 
-            // Exact straight-beam striker-to-ball impact crossing alpha = 0!
+            // Exact striker-to-ball impact crossing alpha = 0!
             if (_armedForImpact && prevAlpha > 0f && _strikerAlphaDeg <= 0f)
             {
                 _armedForImpact = false;
@@ -575,18 +776,18 @@ namespace LauncherSim
                 _strikerOmegaDeg = 0f;
             }
 
-            // Live physical non-penetration audit (1 unit = 100 mm -> proves 0.000 mm penetration!)
-            float tipBetaRad = (followerRestAngleDeg + _strikerAlphaDeg) * Mathf.Deg2Rad;
-            Vector2 tipPinXZ = new Vector2(
-                strikerPivotXZ.x + followerTipLength * Mathf.Cos(tipBetaRad),
-                strikerPivotXZ.y - followerTipLength * Mathf.Sin(tipBetaRad));
-            float penMm = Mathf.Max(0f, (camRimContactRadius - Vector2.Distance(tipPinXZ, top40CenterXZ)) * 100f);
+            // Live physical non-penetration audit between Striker_CamCrankBeam (P_in -> V) and Axle_Bottom40_MainDrive (A)
+            Vector2 seg = _currentHingeV - pIn;
+            float segLenSq = seg.sqrMagnitude;
+            float projT = segLenSq > 0.0001f ? Mathf.Clamp01(Vector2.Dot(gear40CenterXZ - pIn, seg) / segLenSq) : 0f;
+            Vector2 closestPt = pIn + seg * projT;
+            float penMm = Mathf.Max(0f, (axleCollisionRadius - Vector2.Distance(closestPt, gear40CenterXZ)) * 100f);
             if (penMm > _maxCamPenetrationMm) _maxCamPenetrationMm = penMm;
         }
 
         private void ImpactLaunchChamberedBall(float strikerOmegaRad)
         {
-            if (_chamberBall == null || _chamberBall.IsLaunched) return;
+            if (!ChamberHasBall) return;
 
             PingPongBall ball = _chamberBall;
             _chamberBall = null;
@@ -596,6 +797,10 @@ namespace LauncherSim
             ball.transform.SetParent(null, worldPositionStays: true);
 
             Rigidbody rb = ball.Body;
+            rb.position = impactWorldPos;
+            rb.rotation = ball.transform.rotation;
+            Physics.SyncTransforms();
+
             rb.isKinematic = false;
             rb.detectCollisions = true;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
@@ -610,15 +815,18 @@ namespace LauncherSim
 
             Vector3 worldDir = transform.TransformDirection(localDir);
 
-            // Real physical velocity proportional to striker impact omega & sqrt(spring constant k)!
+            // Real physical velocity proportional to striker impact omega & sqrt(spring constant k),
+            // inheriting Mecanum chassis linear velocity for Newtonian momentum conservation!
             float normalizedImpulse = Mathf.Clamp(strikerOmegaRad / 21.4f, 0.78f, 1.38f);
             float speed = baseLaunchSpeed * Mathf.Sqrt(_launchPower) * normalizedImpulse;
+            Vector3 chassisVel = _parentChassis != null ? _parentChassis.VelocityWorld : Vector3.zero;
 
-            rb.linearVelocity = worldDir * speed;
-            rb.angularVelocity = transform.TransformDirection(new Vector3(-24f * Mathf.Sqrt(_launchPower), 0f, 0f));
+            rb.linearVelocity = worldDir * speed + chassisVel;
+            rb.angularVelocity = transform.TransformDirection(new Vector3(26f * Mathf.Sqrt(_launchPower), 0f, 0f));
 
             ball.Initialize(audioController);
-            ball.MarkLaunched(impactWorldPos, transform.forward);
+            ball.MarkLaunched(impactWorldPos, transform.forward, _robotColliders);
+            _launchedBalls.Add(ball);
             OnBallLaunched?.Invoke(ball);
             OnMechanismStateChanged?.Invoke();
         }
@@ -665,22 +873,43 @@ namespace LauncherSim
 
             if (_chamberDroppingBall != null && chamberRestPoint != null)
             {
-                _dropVelocityY -= 45f * dt;
+                _dropVelocityY -= 32f * dt;
                 Vector3 pos = _chamberDroppingBall.localPosition;
                 Vector3 target = chamberRestPoint.localPosition;
-                pos.x = Mathf.MoveTowards(pos.x, target.x, dt * 4f);
-                pos.z = Mathf.MoveTowards(pos.z, target.z, dt * 4f);
+                pos.x = Mathf.MoveTowards(pos.x, target.x, dt * 4.5f);
+                pos.z = Mathf.MoveTowards(pos.z, target.z, dt * 4.5f);
                 pos.y += _dropVelocityY * dt;
 
                 if (pos.y <= target.y)
                 {
-                    pos = target;
-                    _chamberDroppingBall.SetParent(chamberRestPoint, false);
-                    _chamberDroppingBall.localPosition = Vector3.zero;
-                    _chamberDroppingBall = null;
-                    _dropVelocityY = 0f;
-                    if (audioController != null) audioController.PlayFeedDrop();
-                    OnMechanismStateChanged?.Invoke();
+                    pos.y = target.y;
+                    if (_dropBounceCount == 0 && Mathf.Abs(_dropVelocityY) > 1.2f)
+                    {
+                        // Subtle physical settle bounce inside the circular cradle socket
+                        _dropBounceCount = 1;
+                        _dropVelocityY = Mathf.Abs(_dropVelocityY) * 0.26f;
+                        _chamberDroppingBall.localPosition = pos;
+                        if (audioController != null) audioController.PlayFeedDrop();
+                    }
+                    else
+                    {
+                        pos = target;
+                        _chamberDroppingBall.SetParent(chamberRestPoint, false);
+                        _chamberDroppingBall.localPosition = Vector3.zero;
+                        _chamberDroppingBall.localRotation = Quaternion.identity;
+                        var settledRb = _chamberDroppingBall.GetComponent<Rigidbody>();
+                        if (settledRb != null)
+                        {
+                            settledRb.interpolation = RigidbodyInterpolation.None;
+                            settledRb.isKinematic = true;
+                            settledRb.position = _chamberDroppingBall.position;
+                            settledRb.rotation = _chamberDroppingBall.rotation;
+                        }
+                        _chamberDroppingBall = null;
+                        _dropVelocityY = 0f;
+                        _dropBounceCount = 0;
+                        OnMechanismStateChanged?.Invoke();
+                    }
                 }
                 else
                 {
@@ -692,7 +921,7 @@ namespace LauncherSim
             {
                 GameObject b = _magazineBalls[i];
                 if (b == null) continue;
-                Vector3 target = new Vector3(0f, i * 0.402f + 0.14f, 0f);
+                Vector3 target = new Vector3(0f, i * 0.408f + 0.19f, 0f);
                 b.transform.localPosition = Vector3.MoveTowards(b.transform.localPosition, target, dt * 5.2f);
             }
         }
@@ -714,12 +943,35 @@ namespace LauncherSim
             {
                 ballGo.transform.SetParent(chamberRestPoint, false);
                 ballGo.transform.localPosition = Vector3.zero;
+                ballGo.transform.localRotation = Quaternion.identity;
+                var rbInst = ballGo.GetComponent<Rigidbody>();
+                if (rbInst != null)
+                {
+                    rbInst.interpolation = RigidbodyInterpolation.None;
+                    rbInst.position = ballGo.transform.position;
+                    rbInst.rotation = ballGo.transform.rotation;
+                }
+                // Snap remaining hopper balls immediately to settled slots so none protrude out the top on Frame 0!
+                for (int i = 0; i < _magazineBalls.Count; i++)
+                {
+                    if (_magazineBalls[i] != null)
+                    {
+                        _magazineBalls[i].transform.localPosition = new Vector3(0f, i * 0.408f + 0.19f, 0f);
+                        var mRb = _magazineBalls[i].GetComponent<Rigidbody>();
+                        if (mRb != null)
+                        {
+                            mRb.interpolation = RigidbodyInterpolation.None;
+                            mRb.position = _magazineBalls[i].transform.position;
+                        }
+                    }
+                }
             }
             else
             {
                 ballGo.transform.SetParent(transform, worldPositionStays: true);
                 _chamberDroppingBall = ballGo.transform;
-                _dropVelocityY = -0.4f;
+                _dropVelocityY = -0.35f;
+                _dropBounceCount = 0;
             }
         }
 
@@ -743,6 +995,31 @@ namespace LauncherSim
 
             if (redStrikerPivot != null)
                 redStrikerPivot.localRotation = _strikerBaseRot * Quaternion.Euler(0f, _strikerAlphaDeg, 0f);
+
+            // Separate Striker_CamCrankBeam pinned at P_in on Top 40T, oriented toward exact hinge V (only collides with Axle A!)
+            if (camCrankBeamPivot != null)
+            {
+                if (!_hingeInitialized) InitializeHingeState();
+                float psiRad = (_gear40CwDeg + camHomeOffsetDeg) * Mathf.Deg2Rad;
+                Vector2 pIn = gear40CenterXZ + new Vector2(Mathf.Cos(psiRad), -Mathf.Sin(psiRad)) * innerPinOrbitRadius;
+                float beamYawDeg = Mathf.Atan2(-(_currentHingeV.y - pIn.y), _currentHingeV.x - pIn.x) * Mathf.Rad2Deg;
+                camCrankBeamPivot.localPosition = new Vector3(pIn.x, 0.372f, pIn.y);
+                camCrankBeamPivot.localRotation = Quaternion.Euler(0f, beamYawDeg, 0f);
+            }
+
+            // Rigid Striker_RedBeamRear pinned at BOTH V (CamCrankHingePin) and T (StrikerHeadGuidePin on Striker_RedHeadBlock)!
+            if (rearCouplerBeamPivot != null && camCrankHingePin != null && strikerHeadGuidePin != null)
+            {
+                Vector3 vLocal = transform.InverseTransformPoint(camCrankHingePin.position);
+                Vector3 tLocal = transform.InverseTransformPoint(strikerHeadGuidePin.position);
+                rearCouplerBeamPivot.localPosition = new Vector3(vLocal.x, tLocal.y, vLocal.z);
+                Vector2 dirXZ = new Vector2(tLocal.x - vLocal.x, tLocal.z - vLocal.z);
+                if (dirXZ.sqrMagnitude > 0.0001f)
+                {
+                    float yawDeg = Mathf.Atan2(-dirXZ.y, dirXZ.x) * Mathf.Rad2Deg;
+                    rearCouplerBeamPivot.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+                }
+            }
 
             if (coilSpring != null)
                 coilSpring.RebuildNow();

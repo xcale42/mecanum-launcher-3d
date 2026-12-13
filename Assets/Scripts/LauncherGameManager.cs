@@ -106,12 +106,6 @@ namespace LauncherSim
             {
                 if (kb.f11Key.wasPressedThisFrame)
                     Screen.fullScreen = !Screen.fullScreen;
-
-                if (kb.escapeKey.wasPressedThisFrame)
-                {
-                    SetState(_state == GameState.Paused ? GameState.Running : GameState.Paused);
-                    return;
-                }
             }
 
             if (_state != GameState.Running) return;

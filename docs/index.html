@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
+    <title>Team 14 Mecanum Launcher 3D (WebGPU / WebGL)</title>
+    <link rel="shortcut icon" href="TemplateData/favicon.ico">
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0f172a;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+        color: #f1f5f9;
+      }
+      #unity-container {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+      }
+      #unity-canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        background: #0f172a;
+      }
+      #loading-overlay {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: radial-gradient(circle at 50% 35%, #1e293b 0%, #0f172a 75%);
+        z-index: 20;
+        transition: opacity 0.35s ease;
+      }
+      #loading-overlay.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .title {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+      }
+      .badge {
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(56, 189, 248, 0.16);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #7dd3fc;
+      }
+      .bar-track {
+        width: min(360px, 78vw);
+        height: 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+      #bar-fill {
+        width: 0%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #38bdf8, #f43f5e);
+        transition: width 0.12s linear;
+      }
+      #progress-text {
+        font-size: 13px;
+        color: #94a3b8;
+      }
+      #unity-warning {
+        position: fixed;
+        left: 50%;
+        top: 16px;
+        transform: translateX(-50%);
+        z-index: 30;
+        max-width: 90vw;
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="unity-container">
+      <canvas id="unity-canvas" tabindex="-1"></canvas>
+    </div>
+
+    <div id="loading-overlay">
+      <div class="title">Team 14 Mecanum Launcher 3D</div>
+      <div id="gpu-badge" class="badge">Detecting Graphics API...</div>
+      <div class="bar-track"><div id="bar-fill"></div></div>
+      <div id="progress-text">Loading 0%</div>
+    </div>
+
+    <div id="unity-warning"></div>
+
+    <script>
+      const canvas = document.querySelector("#unity-canvas");
+      const overlay = document.querySelector("#loading-overlay");
+      const barFill = document.querySelector("#bar-fill");
+      const progressText = document.querySelector("#progress-text");
+      const gpuBadge = document.querySelector("#gpu-badge");
+      const warningBanner = document.querySelector("#unity-warning");
+
+      gpuBadge.textContent = ("gpu" in navigator)
+        ? "WebGPU Primary (WebGL 2.0 Fallback)"
+        : "WebGL 2.0 Mode";
+
+      function unityShowBanner(msg, type) {
+        function updateVisibility() {
+          warningBanner.style.display = warningBanner.children.length ? "block" : "none";
+        }
+        const div = document.createElement("div");
+        div.textContent = msg;
+        div.style.padding = "10px 14px";
+        div.style.borderRadius = "8px";
+        div.style.marginBottom = "6px";
+        div.style.fontSize = "13px";
+        div.style.color = "#fff";
+        if (type === "error") {
+          div.style.background = "rgba(220, 38, 38, 0.92)";
+        } else {
+          div.style.background = "rgba(217, 119, 6, 0.92)";
+          setTimeout(() => {
+            if (div.parentNode === warningBanner) warningBanner.removeChild(div);
+            updateVisibility();
+          }, 5000);
+        }
+        warningBanner.appendChild(div);
+        updateVisibility();
+      }
+
+      const buildUrl = "Build";
+      const loaderUrl = buildUrl + "/docs.loader.js";
+      const config = {
+        arguments: [],
+        dataUrl: buildUrl + "/docs.data.unityweb",
+        frameworkUrl: buildUrl + "/docs.framework.js.unityweb",
+        codeUrl: buildUrl + "/docs.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "Team14 Robotics",
+        productName: "Team14 Mecanum Mechanism 3D",
+        productVersion: "1.0.0",
+        showBanner: unityShowBanner
+      };
+
+      const script = document.createElement("script");
+      script.src = loaderUrl;
+      script.onload = () => {
+        createUnityInstance(canvas, config, (progress) => {
+          const pct = Math.round(progress * 100);
+          barFill.style.width = pct + "%";
+          progressText.textContent = "Loading " + pct + "%";
+        }).then(() => {
+          overlay.classList.add("hidden");
+          setTimeout(() => { overlay.style.display = "none"; }, 400);
+          canvas.focus();
+        }).catch((message) => {
+          unityShowBanner(String(message), "error");
+          progressText.textContent = "Failed to initialize WebGPU / WebGL";
+        });
+      };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>

@@ -8,8 +8,8 @@ PhysicsMaterial:
   m_PrefabAsset: {fileID: 0}
   m_Name: StudioFloor
   serializedVersion: 2
-  m_DynamicFriction: 0.34
-  m_StaticFriction: 0.38
-  m_Bounciness: 0.52
+  m_DynamicFriction: 0.48
+  m_StaticFriction: 0.52
+  m_Bounciness: 0.44
   m_FrictionCombine: 0
   m_BounceCombine: 0

@@ -64,43 +64,43 @@ namespace LauncherSim
             switch (preset)
             {
                 case CameraPreset.RobotOverview:
-                    // Hero 3/4 view showing Mecanum 45-deg wheels + electronics + full Attack/Defense mechanism
-                    _localFocusOffset = new Vector3(0.08f, 1.38f, 0.04f);
-                    _targetYaw = -36f;
-                    _targetPitch = 22f;
-                    _targetDistance = 5.65f;
+                    // Hero front-3/4 view showcasing the open ㄇ-shaped single deck, ESP32, LDR, inverted L298Ns under the bay & full mechanism!
+                    _localFocusOffset = new Vector3(0.06f, 1.12f, 0.04f);
+                    _targetYaw = 144f;
+                    _targetPitch = 24f;
+                    _targetDistance = 5.95f;
                     break;
 
                 case CameraPreset.TopDownEccentricCam:
-                    // Unobstructed angled-top close-up peeking cleanly under the blue shield (matches photo 1 & sample.blend!)
-                    _localFocusOffset = new Vector3(0.05f, 1.00f, -0.14f);
+                    // Unobstructed angled-top close-up peeking cleanly under the blue shield
+                    _localFocusOffset = new Vector3(0.05f, 0.78f, -0.14f);
                     _targetYaw = -12f;
                     _targetPitch = 40f;
                     _targetDistance = 2.05f;
                     break;
 
                 case CameraPreset.Photo1BaffleSide:
-                    // Directly matches Photo 1 (20261211_152453.jpg): looking from -Z toward +Z (firing direction goes away from camera!)
-                    _localFocusOffset = new Vector3(0.14f, 1.62f, 0.0f);
+                    // Looking from -Z toward +Z (firing direction goes away from camera)
+                    _localFocusOffset = new Vector3(0.14f, 1.40f, 0.0f);
                     _targetYaw = 0f;
                     _targetPitch = 14f;
-                    _targetDistance = 4.55f;
+                    _targetDistance = 4.75f;
                     break;
 
                 case CameraPreset.Photo3SpringSide:
-                    // Directly matches Photo 3: looking from +Z (firing exit side) at twin red beams, coil spring, spoked wheel & black rod!
-                    _localFocusOffset = new Vector3(0.14f, 1.60f, 0.0f);
+                    // Looking from +Z (firing exit side) at striker, spring, spoked crank & rod
+                    _localFocusOffset = new Vector3(0.14f, 1.38f, 0.0f);
                     _targetYaw = 180f;
                     _targetPitch = 14f;
-                    _targetDistance = 4.55f;
+                    _targetDistance = 4.75f;
                     break;
 
                 case CameraPreset.Photo2RearMotors:
-                    // Directly matches Photo 2: looking from -X at vertical & horizontal TT motors, zip tie, worm gear & horizontal 40T gears!
-                    _localFocusOffset = new Vector3(0.06f, 1.56f, 0.0f);
+                    // Looking from -X at vertical & horizontal TT motors, worm gear & horizontal 40T gears
+                    _localFocusOffset = new Vector3(0.06f, 1.34f, 0.0f);
                     _targetYaw = 72f;
                     _targetPitch = 17f;
-                    _targetDistance = 4.45f;
+                    _targetDistance = 4.65f;
                     break;
             }
 

@@ -250,6 +250,162 @@ namespace LauncherSim
         }
 
         /// <summary>
+        /// Builds a sleek CNC-machined robotics linkage bar along X with rounded circular pivot bosses at both ends (zero LEGO studs).
+        /// When verticalBosses is true, boss cylinders align with Y (XZ-plane linkages); otherwise with Z (XY-plane linkages).
+        /// </summary>
+        public static Mesh CreateMachinedLinkMesh(string name, float pinSpan, float height, float thickness, bool verticalBosses = false)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            var uvs = new List<Vector2>();
+
+            float halfSpan = Mathf.Max(0.01f, pinSpan * 0.5f);
+            float bossR = verticalBosses ? (thickness * 0.54f) : (height * 0.54f);
+            float bodyH = verticalBosses ? (height * 0.92f) : (height * 0.84f);
+            float bodyW = verticalBosses ? (thickness * 0.84f) : (thickness * 0.92f);
+
+            // Clean slim center bar between the two end bosses
+            AddBox(verts, tris, uvs, Vector3.zero, new Vector3(pinSpan, bodyH, bodyW), Quaternion.identity);
+
+            // Smooth cylindrical pivot bosses at both ends (-halfSpan and +halfSpan)
+            if (verticalBosses)
+            {
+                AddCylinderAlongY(verts, tris, uvs, bossR, height, 18, new Vector3(-halfSpan, 0f, 0f));
+                AddCylinderAlongY(verts, tris, uvs, bossR, height, 18, new Vector3(+halfSpan, 0f, 0f));
+            }
+            else
+            {
+                AddCylinderRing(verts, tris, uvs, bossR * 0.36f, bossR, thickness, 18, new Vector3(-halfSpan, 0f, 0f));
+                AddCylinderRing(verts, tris, uvs, bossR * 0.36f, bossR, thickness, 18, new Vector3(+halfSpan, 0f, 0f));
+            }
+
+            return BuildMesh(name, verts, tris, uvs);
+        }
+
+        /// <summary>
+        /// Builds a clean, subtly beveled CNC plate / satin panel (zero studs, zero corrugated noise).
+        /// </summary>
+        public static Mesh CreateCleanPanelMesh(string name, float width, float height, float thickness)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            var uvs = new List<Vector2>();
+
+            float inset = Mathf.Min(width, height) * 0.025f;
+            inset = Mathf.Clamp(inset, 0.004f, 0.014f);
+            // Main plate core
+            AddBox(verts, tris, uvs, Vector3.zero, new Vector3(width, height, thickness * 0.78f), Quaternion.identity);
+            // Subtle stepped satin face bevel for crisp studio highlights
+            AddBox(verts, tris, uvs, Vector3.zero, new Vector3(width - inset * 2f, height - inset * 2f, thickness), Quaternion.identity);
+
+            return BuildMesh(name, verts, tris, uvs);
+        }
+
+        /// <summary>
+        /// Builds a watertight horizontal plate (XZ plane, thickness along Y) with a clean circular seating hole cut through it.
+        /// </summary>
+        public static Mesh CreatePlateWithHoleMesh(
+            string name,
+            float sizeX,
+            float sizeZ,
+            float thickness,
+            float holeRadius,
+            Vector2 holeOffsetXZ = default,
+            int circleSegments = 32)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            var uvs = new List<Vector2>();
+
+            float hx = sizeX * 0.5f;
+            float hz = sizeZ * 0.5f;
+            float ht = thickness * 0.5f;
+            float cx = Mathf.Clamp(holeOffsetXZ.x, -hx + holeRadius + 0.01f, hx - holeRadius - 0.01f);
+            float cz = Mathf.Clamp(holeOffsetXZ.y, -hz + holeRadius + 0.01f, hz - holeRadius - 0.01f);
+
+            // Combine uniform circle angles with exact 4 corner angles so the outer rectangle stays razor-sharp
+            var angles = new List<float>(circleSegments + 4);
+            for (int i = 0; i < circleSegments; i++)
+                angles.Add((i / (float)circleSegments) * Mathf.PI * 2f);
+
+            Vector2[] corners =
+            {
+                new Vector2( hx - cx,  hz - cz),
+                new Vector2(-hx - cx,  hz - cz),
+                new Vector2(-hx - cx, -hz - cz),
+                new Vector2( hx - cx, -hz - cz)
+            };
+            foreach (var c in corners)
+            {
+                float a = Mathf.Atan2(c.y, c.x);
+                if (a < 0f) a += Mathf.PI * 2f;
+                bool dup = false;
+                for (int k = 0; k < angles.Count; k++)
+                    if (Mathf.Abs(angles[k] - a) < 0.015f) { dup = true; break; }
+                if (!dup) angles.Add(a);
+            }
+            angles.Sort();
+
+            int n = angles.Count;
+            var inner = new Vector2[n];
+            var outer = new Vector2[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                float dx = Mathf.Cos(angles[i]);
+                float dz = Mathf.Sin(angles[i]);
+                inner[i] = new Vector2(cx + dx * holeRadius, cz + dz * holeRadius);
+
+                float tx = Mathf.Abs(dx) > 1e-5f ? ((dx > 0f ? (hx - cx) : (-hx - cx)) / dx) : 1e6f;
+                float tz = Mathf.Abs(dz) > 1e-5f ? ((dz > 0f ? (hz - cz) : (-hz - cz)) / dz) : 1e6f;
+                float t = Mathf.Min(tx, tz);
+                outer[i] = new Vector2(cx + dx * t, cz + dz * t);
+            }
+
+            float uvScale = Mathf.Max(sizeX, sizeZ);
+            for (int i = 0; i < n; i++)
+            {
+                int next = (i + 1) % n;
+                Vector2 i0 = inner[i], i1 = inner[next];
+                Vector2 o0 = outer[i], o1 = outer[next];
+
+                // Top face (+Y normal): i0 -> i1 -> o1 -> o0 (CCW in XZ looking from +Y -> check cross: (i1-i0)x(o1-i0) = +Y!)
+                AddQuad(verts, tris, uvs,
+                    new Vector3(i0.x, ht, i0.y),
+                    new Vector3(i1.x, ht, i1.y),
+                    new Vector3(o1.x, ht, o1.y),
+                    new Vector3(o0.x, ht, o0.y),
+                    uvScale);
+
+                // Bottom face (-Y normal)
+                AddQuad(verts, tris, uvs,
+                    new Vector3(o0.x, -ht, o0.y),
+                    new Vector3(o1.x, -ht, o1.y),
+                    new Vector3(i1.x, -ht, i1.y),
+                    new Vector3(i0.x, -ht, i0.y),
+                    uvScale);
+
+                // Outer edge wall (outward normal)
+                AddQuad(verts, tris, uvs,
+                    new Vector3(o0.x, -ht, o0.y),
+                    new Vector3(o0.x,  ht, o0.y),
+                    new Vector3(o1.x,  ht, o1.y),
+                    new Vector3(o1.x, -ht, o1.y),
+                    uvScale);
+
+                // Inner circular socket wall (pointing inward toward hole center)
+                AddQuad(verts, tris, uvs,
+                    new Vector3(i1.x, -ht, i1.y),
+                    new Vector3(i1.x,  ht, i1.y),
+                    new Vector3(i0.x,  ht, i0.y),
+                    new Vector3(i0.x, -ht, i0.y),
+                    uvScale);
+            }
+
+            return BuildMesh(name, verts, tris, uvs);
+        }
+
+        /// <summary>
         /// Builds a classic studded LEGO baseplate (XZ plane, bottom at Y = 0).
         /// </summary>
         public static Mesh CreateBaseplateMesh(string name, int studsX, int studsZ, float pitch, float plateThickness)

@@ -28,7 +28,7 @@ namespace LauncherSim
         [SerializeField] private float maxYawSpeedDeg = 95f;     // deg/s
         [SerializeField] private float wheelRadius = 0.34f;      // 68mm Mecanum wheel at 10x scale
         [SerializeField] private float accelRate = 7.5f;
-        [SerializeField] private Vector2 arenaHalfExtents = new Vector2(6.5f, 5.5f);
+        [SerializeField] private Vector2 arenaHalfExtents = new Vector2(120f, 120f);
 
         private Vector3 _initialPos;
         private Quaternion _initialRot;
@@ -89,6 +89,7 @@ namespace LauncherSim
             _curX = _curY = _curR = 0f;
             VelocityWorld = Vector3.zero;
             transform.SetPositionAndRotation(_initialPos, _initialRot);
+            Physics.SyncTransforms();
         }
 
         private void Update()
@@ -148,6 +149,7 @@ namespace LauncherSim
                 transform.position = nextPos;
 
                 transform.Rotate(0f, _curR * maxYawSpeedDeg * dt, 0f, Space.Self);
+                Physics.SyncTransforms();
             }
             else
             {
