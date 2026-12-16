@@ -71,7 +71,7 @@ namespace LauncherSim
             if (Mathf.Abs(dist - _lastBuiltLength) > 0.0015f)
             {
                 _lastBuiltLength = dist;
-                ProceduralMeshFactory.UpdateCoilSpringMesh(_runtimeMesh, dist, coils, coilRadius, wireRadius, 12, 6);
+                ProceduralMeshFactory.UpdateCoilSpringMesh(_runtimeMesh, dist, coils, coilRadius, wireRadius, 6, 4);
             }
         }
 
