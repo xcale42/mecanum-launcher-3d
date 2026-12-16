@@ -1,5 +1,5 @@
 /**
- * Team14 Mecanum Simulator — Main Application Engine
+ * Mecanum Simulator — Main Application Engine
  *
  * Coordinates the 3-mode wireless access controller (OPEN / CLOSED / HOST),
  * PeerJS WebRTC & BroadcastChannel pairing, live Arduino sketch IDE with
@@ -25,8 +25,8 @@
   const MAX_PWM            = 150;
   const MIN_PWM            = 20;
 
-  const STORAGE_HOSTED_URL = 'team14_hosted_url_v3';
-  const STORAGE_FULL_INO   = 'team14_full_sketch_v6';
+  const STORAGE_HOSTED_URL = 'mecanum_hosted_url_v3';
+  const STORAGE_FULL_INO   = 'mecanum_full_sketch_v6';
 
   // Encapsulated private closure for the 4-digit Host PIN (never logged, stored, or rendered)
   const hostPinVault = (() => {
@@ -575,7 +575,7 @@
   let approvedClient = null;
 
   const localBusChannel = ('BroadcastChannel' in window)
-    ? new BroadcastChannel(`team14-room-${simRoomDigits}`)
+    ? new BroadcastChannel(`mecanum-room-${simRoomDigits}`)
     : null;
 
   function sendControlSignalToClient(clientObj, payload) {
@@ -909,7 +909,7 @@
         return;
       }
       if (simPeer) { try { simPeer.destroy(); } catch {} }
-      simPeer = new Peer(`team14-sim-${simRoomDigits}`);
+      simPeer = new Peer(`mecanum-sim-${simRoomDigits}`);
 
       simPeer.on('open', () => {
         simEl.peerStatusLine.textContent = `WebRTC Host Ready (Room: ${simRoomDigits})`;
@@ -1567,7 +1567,7 @@
     if ('BroadcastChannel' in window) {
       try {
         if (ctrlBusChannel) ctrlBusChannel.close();
-        ctrlBusChannel = new BroadcastChannel(`team14-room-${cleanDigits}`);
+        ctrlBusChannel = new BroadcastChannel(`mecanum-room-${cleanDigits}`);
         ctrlBusChannel.onmessage = (ev) => handleHostControlSignal(ev.data);
         ctrlBusChannel.postMessage(helloPayload);
       } catch {}
@@ -1580,7 +1580,7 @@
         if (ctrlPeer) { try { ctrlPeer.destroy(); } catch {} }
         ctrlPeer = new Peer();
         ctrlPeer.on('open', () => {
-          ctrlConn = ctrlPeer.connect(`team14-sim-${cleanDigits}`, { reliable: true });
+          ctrlConn = ctrlPeer.connect(`mecanum-sim-${cleanDigits}`, { reliable: true });
           ctrlConn.on('open', () => {
             ctrlConn.send(helloPayload);
           });

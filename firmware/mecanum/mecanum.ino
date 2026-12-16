@@ -60,7 +60,7 @@ void setup() {
   xTaskCreatePinnedToCore(motorControlTask, "Motor_Ctrl",  4096, nullptr, 2, nullptr, 1);
 
   Serial.println("====================");
-  Serial.println("Team14 Robot Ready!");
+  Serial.println("Mecanum Robot Ready!");
   Serial.println("====================");
 }
 

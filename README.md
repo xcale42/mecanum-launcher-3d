@@ -1,6 +1,6 @@
-# Team14 Mecanum Robotics Suite
+# Mecanum Robotics Suite
 
-Unified monorepo combining the **Web Bluetooth BLE Controller**, **2D Mecanum Simulator & Live Firmware Studio**, **3D Unity 6 Ping-Pong Launcher Simulator**, and **ESP32 Arduino Firmware** for the Team14 omnidirectional Mecanum robot.
+Unified monorepo combining the **Web Bluetooth BLE Controller**, **2D Mecanum Simulator & Live Firmware Studio**, **3D Unity 6 Ping-Pong Launcher Simulator**, and **ESP32 Arduino Firmware** for an omnidirectional Mecanum robot.
 
 ## Live Apps (GitHub Pages)
 

@@ -1,8 +1,8 @@
 /**
- * Team14 Mecanum BLE Protocol & Input Shaping Utilities
+ * Mecanum BLE Protocol & Input Shaping Utilities
  *
  * Implements the Nordic UART Service (NUS) binary protocol used by the
- * Team14 ESP32 Mecanum firmware, along with deadzone and exponential curve
+ * ESP32 Mecanum firmware, along with deadzone and exponential curve
  * shaping for 1D sliders, 2D radial joysticks, and accelerometer tilt input.
  */
 (() => {

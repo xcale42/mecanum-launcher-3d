@@ -49,7 +49,7 @@ constexpr uint32_t MQTT_RETRY_MS     = 3000;  /**< MQTT reconnect interval (ms).
 // BLE Configuration (Nordic UART Service)
 // ============================================================================
 
-#define DEVICE_NAME   "team14"
+#define DEVICE_NAME   "mecanum-bot"
 #define SERVICE_UUID  "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
 #define CHAR_RX_UUID  "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
 #define CHAR_TX_UUID  "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"

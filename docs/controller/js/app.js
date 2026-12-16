@@ -1,5 +1,5 @@
 /**
- * Team14 Mecanum BLE Controller — Main Application
+ * Mecanum BLE Controller — Main Application
  *
  * Manages Web Bluetooth (GATT) connectivity, non-blocking 30 Hz control packet
  * transmission with 100 ms heartbeat keep-alive, multi-touch pointer-capture
