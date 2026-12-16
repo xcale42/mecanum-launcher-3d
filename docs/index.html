@@ -1,102 +1,455 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
-    <title>Mecanum Ping-Pong Launcher 3D</title>
-    <link rel="shortcut icon" href="TemplateData/favicon.ico">
-    <style>
-      * { box-sizing: border-box; margin: 0; padding: 0; }
-      html, body {
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        background: #0f172a;
-      }
-      #unity-container {
-        position: fixed;
-        inset: 0;
-        width: 100vw;
-        height: 100vh;
-      }
-      #unity-canvas {
-        width: 100%;
-        height: 100%;
-        display: block;
-        background: #0f172a;
-      }
-      #loading-overlay {
-        position: fixed;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: #0f172a;
-        z-index: 20;
-        transition: opacity 0.25s ease;
-      }
-      #loading-overlay.hidden {
-        opacity: 0;
-        pointer-events: none;
-      }
-      .bar-track {
-        width: min(320px, 72vw);
-        height: 8px;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.14);
-        overflow: hidden;
-      }
-      #bar-fill {
-        width: 0%;
-        height: 100%;
-        border-radius: 999px;
-        background: #38bdf8;
-        transition: width 0.1s linear;
-      }
-    </style>
-  </head>
-  <body>
-    <div id="unity-container">
-      <canvas id="unity-canvas" tabindex="-1"></canvas>
-    </div>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Team14 Mecanum Robotics Suite — Unified hub for the Web Bluetooth BLE Controller, 2D Mecanum Firmware Simulator, and 3D Unity 6 Ping-Pong Launcher Simulator." />
+  <meta name="theme-color" content="#070a10" />
+  <title>Team14 Mecanum Robotics Suite</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1120'/%3E%3Crect x='14' y='14' width='36' height='36' rx='8' fill='none' stroke='%2338bdf8' stroke-width='3.5'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #070a10;
+      --bg-elevated: #0d131f;
+      --card: rgba(15, 23, 38, 0.78);
+      --card-hover: rgba(20, 30, 50, 0.94);
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.34);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --accent-ble: #38bdf8;
+      --accent-sim: #34d399;
+      --accent-3d: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
 
-    <div id="loading-overlay">
-      <div class="bar-track"><div id="bar-fill"></div></div>
-    </div>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-    <script>
-      const canvas = document.querySelector("#unity-canvas");
-      const overlay = document.querySelector("#loading-overlay");
-      const barFill = document.querySelector("#bar-fill");
+    html, body {
+      min-height: 100%;
+      background:
+        radial-gradient(900px 520px at 14% -8%, rgba(56, 189, 248, 0.14), transparent 62%),
+        radial-gradient(820px 520px at 88% -6%, rgba(167, 139, 250, 0.14), transparent 62%),
+        radial-gradient(760px 460px at 50% 108%, rgba(52, 211, 153, 0.10), transparent 64%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
 
-      const buildUrl = "Build";
-      const config = {
-        arguments: [],
-        dataUrl: buildUrl + "/docs.data.unityweb",
-        frameworkUrl: buildUrl + "/docs.framework.js.unityweb",
-        codeUrl: buildUrl + "/docs.wasm.unityweb",
-        streamingAssetsUrl: "StreamingAssets",
-        companyName: "MecanumRobotics",
-        productName: "Mecanum Ping-Pong Launcher 3D",
-        productVersion: "1.0.0",
-        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
-        showBanner: () => {}
-      };
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
 
-      const script = document.createElement("script");
-      script.src = buildUrl + "/docs.loader.js";
-      script.onload = () => {
-        createUnityInstance(canvas, config, (progress) => {
-          barFill.style.width = Math.round(progress * 100) + "%";
-        }).then(() => {
-          overlay.classList.add("hidden");
-          setTimeout(() => { overlay.style.display = "none"; }, 300);
-          canvas.focus();
-        }).catch((err) => {
-          console.error(err);
-        });
-      };
-      document.body.appendChild(script);
-    </script>
-  </body>
+    .page {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: clamp(24px, 5vw, 56px) clamp(16px, 4vw, 32px) 48px;
+      display: flex;
+      flex-direction: column;
+      gap: clamp(24px, 4vw, 38px);
+    }
+
+    /* Header */
+    .hero {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: rgba(15, 23, 42, 0.72);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #e2e8f0;
+      text-transform: uppercase;
+    }
+
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.7);
+    }
+
+    .repo-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pill-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.65);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+      transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+    }
+
+    .pill-link:hover {
+      border-color: var(--border-strong);
+      background: rgba(30, 41, 59, 0.85);
+      color: #ffffff;
+    }
+
+    h1 {
+      font-size: clamp(28px, 5vw, 44px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.12;
+      color: #ffffff;
+    }
+
+    .subtitle {
+      max-width: 72ch;
+      font-size: clamp(14.5px, 1.8vw, 16.5px);
+      color: var(--muted);
+    }
+
+    /* App Cards Grid */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    @media (max-width: 900px) {
+      .cards {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 22px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      backdrop-filter: blur(12px);
+      transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+      overflow: hidden;
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background: var(--card-accent, var(--accent-ble));
+      opacity: 0.85;
+    }
+
+    .card:hover {
+      transform: translateY(-3px);
+      background: var(--card-hover);
+      border-color: var(--card-accent, var(--border-strong));
+      box-shadow: 0 18px 36px rgba(0, 0, 0, 0.38);
+    }
+
+    .card:focus-visible {
+      outline: 2px solid var(--card-accent, #ffffff);
+      outline-offset: 2px;
+    }
+
+    .card--ble { --card-accent: var(--accent-ble); }
+    .card--sim { --card-accent: var(--accent-sim); }
+    .card--3d  { --card-accent: var(--accent-3d);  }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .card-badge {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 4px 9px;
+      border-radius: 6px;
+      color: var(--card-accent);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .card-route {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--dim);
+    }
+
+    .card h2 {
+      font-size: 20px;
+      font-weight: 750;
+      letter-spacing: -0.015em;
+      color: #ffffff;
+    }
+
+    .card-desc {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .feature-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-top: 2px;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+
+    .feature-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .feature-list li::before {
+      content: "›";
+      color: var(--card-accent);
+      font-weight: 800;
+      line-height: 1.35;
+    }
+
+    .card-cta {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--card-accent);
+    }
+
+    .card:hover .card-cta .arrow {
+      transform: translateX(4px);
+    }
+
+    .arrow {
+      transition: transform 0.16s ease;
+    }
+
+    /* Info Strip */
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    @media (max-width: 780px) {
+      .info-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .info-panel {
+      padding: 18px 20px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: rgba(13, 19, 31, 0.72);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .info-panel h3 {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #e2e8f0;
+    }
+
+    .info-panel p {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: rgba(148, 163, 184, 0.12);
+      color: #e2e8f0;
+    }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--dim);
+    }
+
+    footer a {
+      color: var(--muted);
+    }
+
+    footer a:hover {
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <div class="hero-top">
+        <span class="eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          Team14 · Mecanum Robotics Suite
+        </span>
+        <div class="repo-links">
+          <a class="pill-link" href="https://github.com/xcale42/mecanum-launcher-3d" target="_blank" rel="noopener">
+            GitHub Monorepo ↗
+          </a>
+          <a class="pill-link" href="https://github.com/xcale42/mecanum-launcher-3d/tree/main/firmware/mecanum" target="_blank" rel="noopener">
+            ESP32 Firmware ↗
+          </a>
+        </div>
+      </div>
+      <h1>Mecanum Controller, 2D Firmware Studio &amp; 3D Launcher</h1>
+      <p class="subtitle">
+        One integrated workspace for the Team14 omnidirectional Mecanum robot: drive physical ESP32 hardware over Web Bluetooth, compile and trace Arduino C++ firmware live in a 2D arena, or inspect the 3D Unity 6 ping-pong launcher twin.
+      </p>
+    </header>
+
+    <section class="cards" aria-label="Suite Applications">
+      <a class="card card--ble" href="./controller/">
+        <div class="card-head">
+          <span class="card-badge">Web Bluetooth · BLE</span>
+          <span class="card-route">/controller/</span>
+        </div>
+        <h2>BLE Hardware Controller</h2>
+        <p class="card-desc">
+          Low-latency mobile &amp; desktop controller for the physical ESP32 robot over Nordic UART Service (<code>0xCC</code> / <code>0xCD</code>).
+        </p>
+        <ul class="feature-list">
+          <li>Slider &amp; 360° Joystick modes + Gyroscope tilt steering</li>
+          <li>Dynamic PWM ceiling (<code>80–200</code>) &amp; dedicated hard-brake <code>E-STOP</code></li>
+          <li>Live 4-wheel calibration (<code>TUNE</code>) with ESP32 Flash save</li>
+          <li>Wi-Fi / MQTT / FIRE / DEFEND two-way status sync</li>
+        </ul>
+        <div class="card-cta">
+          <span>Open BLE Controller</span>
+          <span class="arrow" aria-hidden="true">→</span>
+        </div>
+      </a>
+
+      <a class="card card--sim" href="./simulator/">
+        <div class="card-head">
+          <span class="card-badge">2D Arena · Arduino IDE</span>
+          <span class="card-route">/simulator/</span>
+        </div>
+        <h2>2D Simulator &amp; Firmware Studio</h2>
+        <p class="card-desc">
+          Browser-based 2D Mecanum kinematics simulator with a built-in ESP32 Arduino C++ compiler and cooperative FreeRTOS scheduler.
+        </p>
+        <ul class="feature-list">
+          <li>Hot-reload <code>.ino</code> sketches with live line-by-line variable tracing</li>
+          <li>Real-time 4-wheel PWM bars, velocity HUD, &amp; Serial Monitor</li>
+          <li>Split-view embedded controller or wireless WebRTC / QR phone pairing</li>
+          <li>3-mode room access control (<code>OPEN</code> / <code>CLOSED</code> / <code>HOST PIN</code>)</li>
+        </ul>
+        <div class="card-cta">
+          <span>Open 2D Simulator</span>
+          <span class="arrow" aria-hidden="true">→</span>
+        </div>
+      </a>
+
+      <a class="card card--3d" href="./launcher-3d/">
+        <div class="card-head">
+          <span class="card-badge">Unity 6 · WebGPU / WebGL</span>
+          <span class="card-route">/launcher-3d/</span>
+        </div>
+        <h2>3D Ping-Pong Launcher Sim</h2>
+        <p class="card-desc">
+          Interactive 3D physics and mechanical simulator for the inverted-U Mecanum chassis, cam striker, and 4-bar defense shield.
+        </p>
+        <ul class="feature-list">
+          <li>Drive chassis (<code>WASD</code> / <code>QE</code>), fire (<code>Space</code> / <code>F</code>), refill (<code>R</code>), LDR auto-fire (<code>L</code>)</li>
+          <li>5-stage eccentric 40T cam striker &amp; 4-bar parallelogram shield (<code>V</code>)</li>
+          <li>Hopper X-ray cutaway (<code>X</code>), slow-motion (<code>T</code>), &amp; camera presets (<code>F1–F5</code>)</li>
+          <li>WebGPU primary with automatic WebGL 2.0 fallback</li>
+        </ul>
+        <div class="card-cta">
+          <span>Open 3D Launcher</span>
+          <span class="arrow" aria-hidden="true">→</span>
+        </div>
+      </a>
+    </section>
+
+    <section class="info-grid" aria-label="System Architecture and Compatibility">
+      <div class="info-panel">
+        <h3>Shared Protocol &amp; Monorepo</h3>
+        <p>
+          The ESP32 firmware in <code>firmware/mecanum/</code>, the <code>/controller/</code> BLE app, and the <code>/simulator/</code> studio share the same <code>0xCC</code> binary control frame and Mecanum kinematics. Unity 6 source assets live at the repository root and publish to <code>docs/launcher-3d/</code>.
+        </p>
+      </div>
+      <div class="info-panel">
+        <h3>Browser Requirements</h3>
+        <p>
+          <strong>BLE Controller</strong> uses Web Bluetooth and requires a Chromium browser (Chrome, Edge, Opera, or Bluefy on iOS) over HTTPS or <code>localhost</code>. <strong>2D Simulator</strong> and <strong>3D Launcher</strong> run in modern desktop and mobile browsers.
+        </p>
+      </div>
+    </section>
+
+    <footer>
+      <span>Team14 Mecanum Robotics Suite · MIT License</span>
+      <span>
+        <a href="./controller/">Controller</a> ·
+        <a href="./simulator/">2D Simulator</a> ·
+        <a href="./launcher-3d/">3D Launcher</a>
+      </span>
+    </footer>
+  </main>
+</body>
 </html>

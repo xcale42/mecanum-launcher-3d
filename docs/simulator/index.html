@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="Interactive 2D Mecanum-wheel robot simulator with an in-browser ESP32 Arduino C++ compiler, live line-by-line execution tracing, and WebRTC QR phone controller pairing." />
+  <meta name="theme-color" content="#000000" />
+  <title>Team14 Mecanum Simulator</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23000%27/%3E%3Crect x=%2716%27 y=%2714%27 width=%2732%27 height=%2736%27 rx=%276%27 fill=%27none%27 stroke=%27%23fff%27 stroke-width=%273.5%27/%3E%3Cpath d=%27M32 22 L38 34 L26 34 Z%27 fill=%27%23fff%27/%3E%3C/svg%3E" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS (WebRTC DataChannel for Wireless Phone Pairing) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- QRCodeJS (Dynamic QR Code Generation for Hosted URLs) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- Inter & JetBrains Mono Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body class="view-sim">
+
+  <!-- Non-blocking Minimal Toast Banner -->
+  <div id="toastBox" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] hidden px-4 py-2 rounded-lg bg-[#141414] border border-[#ffffff] text-white text-xs font-semibold shadow-2xl"></div>
+
+  <!-- ========================================================================= -->
+  <!-- MAIN APPLICATION SHELL                                                    -->
+  <!-- ========================================================================= -->
+  <div id="rootShell" class="flex flex-col w-full lg:h-[100dvh] p-2.5 gap-2.5">
+
+    <!-- ==================== TOP BAR (SIMULATOR & 3-MODE ACCESS CONTROL) ==================== -->
+    <header id="simHeader" class="min-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2 shrink-0">
+      <!-- Left: Brand + Room + 3-Mode Access Selector (OPEN / CLOSED / HOST) + Active Client -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <a href="../" class="min-btn inline-flex items-center no-underline" title="Back to Mecanum Suite Hub">&larr; HUB</a>
+        <div class="flex items-center gap-2 pr-1">
+          <span class="w-2 h-2 rounded-full bg-white"></span>
+          <h1 class="text-xs sm:text-sm font-extrabold tracking-wider text-white">
+            MECANUM SIMULATOR
+          </h1>
+        </div>
+
+        <span id="roomBadge" class="mono text-[11px] font-bold px-2 py-0.5 rounded bg-black border border-[#262626] text-[#a3a3a3]">
+          ROOM: 0000
+        </span>
+
+        <!-- 3-Mode Access Selector: OPEN | CLOSED | HOST -->
+        <div class="inline-flex items-center rounded-lg bg-black p-0.5 border border-[#262626] gap-0.5" role="group" aria-label="Connection Access Mode">
+          <span class="mono text-[10px] font-bold text-[#8a8a8a] px-1.5">ACCESS</span>
+          <button id="btnAccessOpen" class="px-2 py-0.5 rounded text-[10.5px] font-extrabold mono bg-white text-black transition cursor-pointer">
+            OPEN
+          </button>
+          <button id="btnAccessClosed" class="px-2 py-0.5 rounded text-[10.5px] font-extrabold mono text-[#a3a3a3] hover:text-white transition cursor-pointer">
+            CLOSED
+          </button>
+          <button id="btnAccessHost" class="px-2 py-0.5 rounded text-[10.5px] font-extrabold mono text-[#a3a3a3] hover:text-white transition cursor-pointer">
+            HOST
+          </button>
+        </div>
+
+        <!-- Set/Change Hidden 4-Digit Host PIN (Visible only in HOST mode) -->
+        <button id="setHostPinBtn" class="hidden min-btn mono" title="Set or update private 4-digit Host PIN">
+          SET PIN
+        </button>
+
+        <!-- Silent Blocked Counter Badge (Increments on rejected HOST/CLOSED attempts) -->
+        <button id="blockedCountBadge" class="hidden mono text-[10.5px] font-bold px-2 py-0.5 rounded bg-[#1f0909] border border-[#ef4444] text-[#f87171] cursor-pointer" title="Rejected connection attempts (click to reset)">
+          BLOCKED: 0
+        </button>
+
+        <!-- Active Client Badge + Kick -->
+        <div id="activeClientBox" class="hidden items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#052e16] border border-[#22c55e] text-[11px] font-bold mono text-[#4ade80]">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#22c55e]"></span>
+          <span id="activeClientLabel">CONNECTED: CLIENT-0000</span>
+          <button id="kickClientBtn" class="px-1.5 py-0.2 rounded bg-[#ef4444] text-white text-[10px] font-extrabold hover:bg-[#dc2626] cursor-pointer">
+            KICK
+          </button>
+        </div>
+
+        <!-- Standby Status Pill (Shown when no client is connected) -->
+        <div id="standbyStatusPill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-black border border-[#262626] text-[10.5px] font-bold mono text-[#8a8a8a]">
+          <span id="standbyDot" class="w-1.5 h-1.5 rounded-full bg-[#8a8a8a]"></span>
+          <span id="standbyText">OPEN · NO CLIENT (KEYBOARD READY)</span>
+        </div>
+      </div>
+
+      <!-- Right: View Switcher + Pair QR + Reset Car -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <div class="inline-flex rounded-lg bg-black p-0.5 border border-[#262626]">
+          <button id="btnViewSim" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-white text-black transition cursor-pointer">
+            SIMULATOR
+          </button>
+          <button id="btnViewSplit" class="px-2.5 py-1 rounded-md text-[11px] font-bold text-[#a3a3a3] hover:text-white transition cursor-pointer">
+            SPLIT VIEW
+          </button>
+          <button id="btnViewCtrl" class="px-2.5 py-1 rounded-md text-[11px] font-bold text-[#a3a3a3] hover:text-white transition cursor-pointer">
+            CONTROLLER
+          </button>
+        </div>
+
+        <button id="openPairModalBtn" class="min-btn">
+          PAIR / QR
+        </button>
+
+        <button id="simResetBtn" class="min-btn">
+          RESET CAR
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== WORKSPACE CONTAINER ==================== -->
+    <div id="workspaceRow" class="flex-1 min-h-0 flex flex-col lg:flex-row gap-2.5">
+
+      <!-- DOCKABLE MINIMALIST WEB CONTROLLER PANEL -->
+      <aside id="ctrlDockPanel" class="hidden flex-col min-h-[420px] lg:min-h-0">
+        <!-- Split Mode Dock Header -->
+        <div id="splitPhoneHeader" class="hidden items-center justify-between px-3 py-1.5 bg-[#0e0e0e] border-b border-[#262626] rounded-t-xl text-[10px] mono text-[#8a8a8a]">
+          <span class="font-bold text-white">WEB CONTROLLER (EMBEDDED)</span>
+          <span id="dockClientIdTag" class="text-[#a3a3a3]">CLIENT-0000</span>
+        </div>
+
+        <!-- Original Minimalist Dark Web Controller -->
+        <div id="ctrlView" class="ctrl-app">
+          <div class="ctrl-topbar">
+            <div class="flex items-center gap-1.5 shrink-0">
+              <input id="ctrlRoomInput" class="ctrl-pin-input mono" type="text" inputmode="numeric" maxlength="4" placeholder="ROOM" title="4-digit simulator room code" />
+              <input id="ctrlPinInput" class="ctrl-pin-input mono" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="PIN" title="4-digit Host PIN (required in HOST mode)" />
+              <button id="ctrlConnectBtn" class="min-btn active">CONNECT</button>
+              <span id="ctrlSelfIdBadge" class="mono text-[10px] px-2 py-1 rounded bg-black border border-[#262626] text-[#8a8a8a]">
+                CLIENT-0000
+              </span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="ctrlModeBtn" class="min-btn">MODE: SLIDER</button>
+              <button id="ctrlGyroBtn" class="min-btn">GYRO: OFF</button>
+              <button id="ctrlRezeroBtn" class="min-btn hidden">ZERO</button>
+              <button id="ctrlFsBtn" class="min-btn">FULL</button>
+              <button id="ctrlBackToSimBtn" class="min-btn">SIM</button>
+              <a href="../" class="min-btn no-underline" title="Back to Mecanum Suite Hub">HUB</a>
+            </div>
+          </div>
+
+          <div class="flex-1 flex flex-col min-h-0 min-w-0">
+            <!-- Connection Status Pill -->
+            <div class="flex justify-center items-center py-1 shrink-0">
+              <div id="ctrlStatusBadge" class="ctrl-conn-pill mono">
+                <span class="w-[7px] h-[7px] rounded-full bg-current"></span>
+                <span id="ctrlStatusText">DISCONNECTED</span>
+              </div>
+            </div>
+
+            <!-- Main 3-Column Touch Controls -->
+            <div class="flex-1 grid grid-cols-[1fr_auto_1fr] items-center gap-2 min-h-0 min-w-0">
+              <!-- Left: Throttle (Slider) OR 360 Radial Joystick -->
+              <div class="flex flex-col items-center justify-center gap-1.5 min-h-0">
+                <div id="ctrlLeftSliderWrap" class="flex flex-col items-center justify-center gap-1.5">
+                  <div class="text-[11px] font-bold tracking-[0.08em] text-[#8a8a8a]">THROTTLE (Y)</div>
+                  <div id="ctrlTrackY" class="ctrl-track ctrl-track-v"><div id="ctrlThumbY" class="ctrl-thumb"></div></div>
+                </div>
+                <div id="ctrlJoyWrap" class="hidden flex flex-col items-center justify-center gap-1.5">
+                  <div class="text-[11px] font-bold tracking-[0.08em] text-[#8a8a8a]">360 MOVE (X / Y)</div>
+                  <div id="ctrlJoyPad" class="ctrl-joy-pad"><div id="ctrlJoyThumb" class="ctrl-thumb"></div></div>
+                </div>
+              </div>
+
+              <!-- Center: FIRE (Toggle) & DEFEND (Hold) -->
+              <div class="flex flex-col gap-2.5 items-center justify-center">
+                <button id="ctrlFireBtn" class="ctrl-act-btn">FIRE</button>
+                <button id="ctrlDefendBtn" class="ctrl-act-btn">DEFEND</button>
+              </div>
+
+              <!-- Right: Strafe (Slider Mode) + Rotate (Always Available) -->
+              <div class="flex flex-col items-center justify-center gap-3.5 min-h-0">
+                <div id="ctrlStrafeWrap" class="flex flex-col items-center justify-center gap-1.5">
+                  <div class="text-[11px] font-bold tracking-[0.08em] text-[#8a8a8a]">STRAFE (X)</div>
+                  <div id="ctrlTrackX" class="ctrl-track ctrl-track-h"><div id="ctrlThumbX" class="ctrl-thumb"></div></div>
+                </div>
+                <div class="flex flex-col items-center justify-center gap-1.5">
+                  <div class="text-[11px] font-bold tracking-[0.08em] text-[#8a8a8a]">ROTATE (R)</div>
+                  <div id="ctrlTrackR" class="ctrl-track ctrl-track-h"><div id="ctrlThumbR" class="ctrl-thumb"></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ==================== SIMULATOR CORE GRID (LEFT ARENA | RIGHT ARDUINO IDE) ==================== -->
+      <main id="simMainGrid" class="flex-1 min-h-0 min-w-0 grid grid-cols-1 lg:grid-cols-[43%_1fr] gap-2.5">
+
+        <!-- LEFT PANE: 2D MECANUM ARENA + COMPACT 4-WHEEL PWM BARS -->
+        <section class="min-panel flex flex-col p-2.5 gap-2.5 min-h-[360px]">
+          <div class="flex items-center justify-between px-0.5 shrink-0">
+            <span class="text-[11px] font-extrabold tracking-wider text-white">2D MECANUM ARENA</span>
+          </div>
+
+          <!-- Clipped 2D Canvas Container (Zero Wall-Edge Color Bleed) -->
+          <div id="arenaContainer" class="relative flex-1 min-h-[240px] w-full rounded-lg overflow-hidden bg-black">
+            <canvas id="arenaCanvas" class="block w-full h-full"></canvas>
+
+            <!-- Top-Left Minimal Velocity Readout -->
+            <div class="pointer-events-none absolute top-2.5 left-2.5 bg-black/85 border border-[#262626] rounded-md px-2.5 py-1 mono text-[10px] text-[#a3a3a3] flex items-center gap-3">
+              <span>Vx <strong id="hudVx" class="text-white">0.00</strong></span>
+              <span>Vy <strong id="hudVy" class="text-white">0.00</strong></span>
+              <span>&omega; <strong id="hudOmega" class="text-white">0.00</strong></span>
+            </div>
+
+            <!-- Top-Right Motor State Pill -->
+            <div id="hudMotorState" class="pointer-events-none absolute top-2.5 right-2.5 px-2 py-0.5 rounded border border-[#262626] bg-black/85 mono text-[10px] font-bold text-[#8a8a8a]">
+              IDLE / BRAKE
+            </div>
+          </div>
+
+          <!-- Compact 4-Wheel PWM Readout Bars (-150 to +150) -->
+          <div class="grid grid-cols-4 gap-2 shrink-0">
+            <div id="wheelCardFL" class="bg-black border border-[#262626] rounded-lg p-2">
+              <div class="flex items-center justify-between mono text-[10px]">
+                <span class="font-bold text-[#a3a3a3]">FL</span>
+                <span id="pwmValFL" class="font-bold text-white">0</span>
+              </div>
+              <div class="mt-1.5 h-1.5 w-full bg-[#1a1a1a] rounded-full overflow-hidden relative">
+                <div class="absolute top-0 bottom-0 left-1/2 w-[1px] bg-[#404040] z-10"></div>
+                <div id="pwmBarFL" class="absolute top-0 bottom-0 bg-white" style="left:50%; width:0%;"></div>
+              </div>
+            </div>
+
+            <div id="wheelCardFR" class="bg-black border border-[#262626] rounded-lg p-2">
+              <div class="flex items-center justify-between mono text-[10px]">
+                <span class="font-bold text-[#a3a3a3]">FR</span>
+                <span id="pwmValFR" class="font-bold text-white">0</span>
+              </div>
+              <div class="mt-1.5 h-1.5 w-full bg-[#1a1a1a] rounded-full overflow-hidden relative">
+                <div class="absolute top-0 bottom-0 left-1/2 w-[1px] bg-[#404040] z-10"></div>
+                <div id="pwmBarFR" class="absolute top-0 bottom-0 bg-white" style="left:50%; width:0%;"></div>
+              </div>
+            </div>
+
+            <div id="wheelCardRL" class="bg-black border border-[#262626] rounded-lg p-2">
+              <div class="flex items-center justify-between mono text-[10px]">
+                <span class="font-bold text-[#a3a3a3]">RL</span>
+                <span id="pwmValRL" class="font-bold text-white">0</span>
+              </div>
+              <div class="mt-1.5 h-1.5 w-full bg-[#1a1a1a] rounded-full overflow-hidden relative">
+                <div class="absolute top-0 bottom-0 left-1/2 w-[1px] bg-[#404040] z-10"></div>
+                <div id="pwmBarRL" class="absolute top-0 bottom-0 bg-white" style="left:50%; width:0%;"></div>
+              </div>
+            </div>
+
+            <div id="wheelCardRR" class="bg-black border border-[#262626] rounded-lg p-2">
+              <div class="flex items-center justify-between mono text-[10px]">
+                <span class="font-bold text-[#a3a3a3]">RR</span>
+                <span id="pwmValRR" class="font-bold text-white">0</span>
+              </div>
+              <div class="mt-1.5 h-1.5 w-full bg-[#1a1a1a] rounded-full overflow-hidden relative">
+                <div class="absolute top-0 bottom-0 left-1/2 w-[1px] bg-[#404040] z-10"></div>
+                <div id="pwmBarRR" class="absolute top-0 bottom-0 bg-white" style="left:50%; width:0%;"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- RIGHT PANE: AUTO-SPLITTING FULL ARDUINO SKETCH (.ino) -->
+        <section id="arduinoBlocksColumn" class="flex flex-col gap-2 min-h-0 overflow-y-auto pr-0.5">
+
+          <!-- ARDUINO SKETCH WORKSPACE BAR (STANDBY: FULL SKETCH | MOVING: AUTO-SPLIT) -->
+          <div class="min-panel p-2 flex flex-col gap-2 shrink-0">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[11px] font-extrabold tracking-wider text-white">ARDUINO FIRMWARE</span>
+                <span id="compileStatusPill" class="mono text-[10px] font-bold px-2 py-0.5 rounded bg-[#052e16] border border-[#22c55e] text-[#4ade80]">
+                  COMPILED OK
+                </span>
+                <span id="sketchLayoutBadge" class="ard-mode-pill mono">STANDBY · FULL SKETCH</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button id="sketchLayoutModeBtn" class="min-btn mono" title="Toggle Auto-Split behavior (AUTO / FULL / SPLIT)">
+                  LAYOUT: AUTO
+                </button>
+                <button id="editFullSketchBtn" class="min-btn active mono">
+                  EDIT FULL SKETCH
+                </button>
+                <button id="applyFullSketchBtn" class="hidden min-btn mode-host-on mono">
+                  APPLY &amp; RUN
+                </button>
+                <button id="cancelFullSketchBtn" class="hidden min-btn mono">
+                  CANCEL
+                </button>
+                <button id="resetAllCodeBtn" class="min-btn mono" title="Restore full .ino sketch to default firmware">
+                  RESET CODE
+                </button>
+              </div>
+            </div>
+
+            <!-- Compile Error Output Banner (Shown only if user introduces a syntax/runtime error) -->
+            <div id="compileErrorBanner" class="hidden px-2.5 py-1.5 rounded bg-[#1f0909] border border-[#ef4444] mono text-[10.5px] text-[#fca5a5] break-words"></div>
+
+            <details class="mono text-[10.5px] text-[#a3a3a3] shrink-0">
+              <summary class="cursor-pointer font-bold" title="Wiring: FL=26,25,14 FR=32,33,27 RL=22,21,23 RR=16,17,18 FIRE=19 DEFEND=13. Override with // @sim FL=4,5">SERIAL MONITOR</summary>
+              <pre id="serialOutput" class="selectable-input mt-1.5 h-28 overflow-auto rounded bg-black border border-[#262626] p-2 whitespace-pre-wrap"></pre>
+              <input id="serialInput" type="text" placeholder="Send" class="selectable-input mt-1 w-full bg-black border border-[#2e2e2e] rounded px-2 py-1 text-white outline-none" />
+            </details>
+
+            <!-- Container for Full Sketch Card (Standby) OR Auto-Split Active Function Cards (Moving) -->
+            <div id="inoCardsContainer" class="flex flex-col gap-2 shrink-0"></div>
+          </div>
+
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- PRIVATE 4-DIGIT HOST PIN MODAL (MASKED INPUT · ZERO SCREEN EXPOSURE)      -->
+  <!-- ========================================================================= -->
+  <div id="hostPinModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+    <div class="min-panel w-full max-w-xs p-5 shadow-2xl border border-[#333333]">
+      <div class="flex items-center justify-between border-b border-[#262626] pb-3 mb-3.5">
+        <div>
+          <h2 class="text-sm font-extrabold text-white tracking-wide">HOST ACCESS PIN</h2>
+          
+        </div>
+        <button id="closeHostPinModalBtn" class="min-btn">CANCEL</button>
+      </div>
+
+      <div class="mb-4">
+        <label for="hostPinModalInput" class="block text-[10.5px] font-bold tracking-wider text-[#a3a3a3] mb-1.5 mono">
+          4-DIGIT NUMERIC PIN
+        </label>
+        <input
+          id="hostPinModalInput"
+          type="password"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          maxlength="4"
+          autocomplete="new-password"
+          placeholder="••••"
+          class="selectable-input w-full bg-black border border-[#2e2e2e] focus:border-white rounded-lg px-3 py-2.5 text-center text-xl font-extrabold tracking-[0.45em] mono text-white outline-none"
+        />
+        <p id="hostPinErrorText" class="hidden text-[10.5px] mono text-[#f87171] mt-1.5">
+          PIN must be exactly 4 digits (0-9).
+        </p>
+      </div>
+
+      <div class="flex items-center justify-end gap-2">
+        <button id="cancelHostPinBtn" class="min-btn">CANCEL</button>
+        <button id="confirmHostPinBtn" class="min-btn active">ACTIVATE HOST LOCK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- WIRELESS PAIRING & QR CODE MODAL (100% ENGLISH, ZERO PIN EXPOSURE)        -->
+  <!-- ========================================================================= -->
+  <div id="pairModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+    <div class="min-panel w-full max-w-md p-5 shadow-2xl border border-[#333333]">
+      <div class="flex items-center justify-between border-b border-[#262626] pb-3 mb-3.5">
+        <div>
+          <h2 class="text-sm font-extrabold text-white tracking-wide">WIRELESS CONTROLLER PAIRING</h2>
+          
+        </div>
+        <button id="closePairModalBtn" class="min-btn">CLOSE</button>
+      </div>
+
+      <!-- Room Code Box (PIN is never displayed or embedded in URL) -->
+      <div class="bg-black border border-[#262626] rounded-lg px-3.5 py-2.5 mb-3 flex items-center justify-between">
+        <div>
+          <div class="text-[10px] font-bold tracking-wider text-[#8a8a8a]">HOST ROOM CODE</div>
+          <div id="modalRoomCode" class="mono text-2xl font-extrabold tracking-[0.16em] text-white mt-0.5">0000</div>
+        </div>
+        <div id="modalAccessHint" class="mono text-[10.5px] font-bold px-2.5 py-1 rounded bg-[#0e0e0e] border border-[#262626] text-[#a3a3a3]">
+          ACCESS: OPEN
+        </div>
+      </div>
+
+      <div id="peerStatusLine" class="mono text-[11px] text-[#a3a3a3] bg-black border border-[#262626] rounded-lg px-3 py-2 mb-3">
+        Initializing WebRTC host...
+      </div>
+
+      <!-- Hosted URL Input (Prevents 404 when running in local/sandbox preview) -->
+      <div class="mb-3">
+        <label for="hostedUrlInput" class="block text-[11px] font-bold text-[#d4d4d4] mb-1">
+          PUBLIC HOSTED URL (EMBEDS ROOM CODE ONLY)
+        </label>
+        <div class="flex gap-2">
+          <input
+            id="hostedUrlInput"
+            type="url"
+            class="selectable-input flex-1 bg-black border border-[#2e2e2e] focus:border-white rounded-lg px-3 py-2 text-xs mono text-white outline-none"
+            placeholder="https://username.github.io/repo/"
+          />
+          <button id="copyCtrlUrlBtn" class="min-btn shrink-0 disabled:opacity-35 disabled:pointer-events-none">
+            COPY URL
+          </button>
+        </div>
+        <p id="urlEnvHint" class="text-[10px] text-[#8a8a8a] mt-1"></p>
+      </div>
+
+      <!-- Dynamic QR Code Box (Shown only when a valid http/https Hosted URL is present) -->
+      <div id="qrActiveBox" class="hidden flex-col items-center gap-2 bg-black border border-[#262626] rounded-lg p-3.5 mb-3">
+        <div id="qrContainer" class="bg-white p-2.5 rounded-md"></div>
+        <div id="qrTargetUrlLabel" class="mono text-[10px] text-[#a3a3a3] break-all text-center max-w-full"></div>
+      </div>
+
+      <!-- Single-Screen Split View Shortcut -->
+      <button id="modalSwitchSplitBtn" class="w-full py-2.5 px-3 rounded-lg text-xs font-extrabold bg-white text-black hover:bg-[#e5e5e5] transition cursor-pointer">
+        OPEN SPLIT VIEW (EMBEDDED CONTROLLER)
+      </button>
+    </div>
+  </div>
+
+
+  <!-- Modular Simulator & Firmware Engine -->
+  <script src="./js/default-sketch.js"></script>
+  <script src="./js/arduino-sim.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
