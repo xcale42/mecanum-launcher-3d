@@ -64,16 +64,16 @@ namespace LauncherSim
             switch (preset)
             {
                 case CameraPreset.RobotOverview:
-                    // Hero front-3/4 view showcasing the open ㄇ-shaped single deck, ESP32, LDR, inverted L298Ns under the bay & full mechanism!
-                    _localFocusOffset = new Vector3(0.06f, 1.12f, 0.04f);
+                    // Hero front-3/4 view showcasing the low-profile 26x18cm chassis, 6cm wheels & compact <=20cm upper mechanism
+                    _localFocusOffset = new Vector3(0.02f, 0.90f, 0.00f);
                     _targetYaw = 144f;
-                    _targetPitch = 24f;
-                    _targetDistance = 5.95f;
+                    _targetPitch = 23f;
+                    _targetDistance = 5.40f;
                     break;
 
                 case CameraPreset.TopDownEccentricCam:
-                    // Unobstructed angled-top close-up peeking cleanly under the blue shield
-                    _localFocusOffset = new Vector3(0.05f, 0.78f, -0.14f);
+                    // Unobstructed angled-top close-up peeking cleanly under the defense shield
+                    _localFocusOffset = new Vector3(-0.04f, 0.62f, -0.22f);
                     _targetYaw = -12f;
                     _targetPitch = 40f;
                     _targetDistance = 2.05f;
@@ -81,26 +81,26 @@ namespace LauncherSim
 
                 case CameraPreset.Photo1BaffleSide:
                     // Looking from -Z toward +Z (firing direction goes away from camera)
-                    _localFocusOffset = new Vector3(0.14f, 1.40f, 0.0f);
+                    _localFocusOffset = new Vector3(0.02f, 0.96f, 0.0f);
                     _targetYaw = 0f;
-                    _targetPitch = 14f;
-                    _targetDistance = 4.75f;
+                    _targetPitch = 13f;
+                    _targetDistance = 4.45f;
                     break;
 
                 case CameraPreset.Photo3SpringSide:
                     // Looking from +Z (firing exit side) at striker, spring, spoked crank & rod
-                    _localFocusOffset = new Vector3(0.14f, 1.38f, 0.0f);
+                    _localFocusOffset = new Vector3(0.02f, 0.96f, 0.0f);
                     _targetYaw = 180f;
-                    _targetPitch = 14f;
-                    _targetDistance = 4.75f;
+                    _targetPitch = 13f;
+                    _targetDistance = 4.45f;
                     break;
 
                 case CameraPreset.Photo2RearMotors:
-                    // Looking from -X at vertical & horizontal TT motors, worm gear & horizontal 40T gears
-                    _localFocusOffset = new Vector3(0.06f, 1.34f, 0.0f);
+                    // Looking from -X at horizontal defense & attack TT motors, worm gear & horizontal 40T gears
+                    _localFocusOffset = new Vector3(-0.04f, 0.92f, 0.0f);
                     _targetYaw = 72f;
-                    _targetPitch = 17f;
-                    _targetDistance = 4.65f;
+                    _targetPitch = 16f;
+                    _targetDistance = 4.35f;
                     break;
             }
 

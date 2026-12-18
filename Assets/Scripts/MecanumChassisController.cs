@@ -26,7 +26,7 @@ namespace LauncherSim
         [Header("Drive Parameters")]
         [SerializeField] private float maxLinearSpeed = 3.2f;    // Unity units/s (32 cm/s at 10x scale)
         [SerializeField] private float maxYawSpeedDeg = 95f;     // deg/s
-        [SerializeField] private float wheelRadius = 0.34f;      // 68mm Mecanum wheel at 10x scale
+        [SerializeField] private float wheelRadius = 0.30f;      // 60mm (6cm) Mecanum wheel at 10x scale
         [SerializeField] private float accelRate = 7.5f;
         [SerializeField] private Vector2 arenaHalfExtents = new Vector2(120f, 120f);
 

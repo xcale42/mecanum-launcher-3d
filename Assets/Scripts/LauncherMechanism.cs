@@ -77,13 +77,13 @@ namespace LauncherSim
         [SerializeField] private float maxStrikerDrawDeg = 23.1f;
         [SerializeField] private float camRevPerSecond = 0.68f;
 
-        // Exact Rigid Crank-Rocker Geometry (XY plane at Z = +0.18)
-        [SerializeField] private Vector2 crankCenterXY = new Vector2(-0.44f, 0.73f);
-        [SerializeField] private float crankPinRadius = 0.072f;
-        [SerializeField] private Vector2 bluePivotXY = new Vector2(-0.50f, 1.48f);
-        [SerializeField] private float bluePinArmRadius = 0.190f;
+        // Exact Rigid Crank-Rocker Geometry (XY plane at Z = +0.18, compact <= 20 cm total robot height)
+        [SerializeField] private Vector2 crankCenterXY = new Vector2(-0.31f, 0.71f);
+        [SerializeField] private float crankPinRadius = 0.048f;
+        [SerializeField] private Vector2 bluePivotXY = new Vector2(-0.50f, 1.14f);
+        [SerializeField] private float bluePinArmRadius = 0.210f;
         [SerializeField] private float parallelogramArmLength = 0.540f;
-        [SerializeField] private float parallelogramNeutralDeg = -18.0f;
+        [SerializeField] private float parallelogramNeutralDeg = -14.0f;
 
         // High-Stiffness Spring-Mass-Damper ODE & Powerful Launch Physics (wn = 78 rad/s!)
         [SerializeField] private float springNaturalFreq = 78f;        // rad/s (high spring constant k!)
@@ -448,7 +448,7 @@ namespace LauncherSim
                     rb.interpolation = RigidbodyInterpolation.None;
                 }
                 int idx = _magazineBalls.Count;
-                ball.transform.localPosition = new Vector3(0f, idx * 0.408f + 0.19f, 0f);
+                ball.transform.localPosition = GetMagazineSlotLocalPos(idx);
                 if (rb != null)
                 {
                     rb.position = ball.transform.position;
@@ -920,7 +920,7 @@ namespace LauncherSim
             {
                 GameObject b = _magazineBalls[i];
                 if (b == null) continue;
-                Vector3 target = new Vector3(0f, i * 0.408f + 0.19f, 0f);
+                Vector3 target = GetMagazineSlotLocalPos(i);
                 b.transform.localPosition = Vector3.MoveTowards(b.transform.localPosition, target, dt * 5.2f);
             }
         }
@@ -955,7 +955,7 @@ namespace LauncherSim
                 {
                     if (_magazineBalls[i] != null)
                     {
-                        _magazineBalls[i].transform.localPosition = new Vector3(0f, i * 0.408f + 0.19f, 0f);
+                        _magazineBalls[i].transform.localPosition = GetMagazineSlotLocalPos(i);
                         var mRb = _magazineBalls[i].GetComponent<Rigidbody>();
                         if (mRb != null)
                         {
@@ -1067,6 +1067,15 @@ namespace LauncherSim
                     blackConnectingRodTransform.localScale = new Vector3(0.036f, _rigidRodLength * 0.5f, 0.036f);
                 }
             }
+        }
+
+        private static Vector3 GetMagazineSlotLocalPos(int idx)
+        {
+            // Low-profile L-shaped side-feed magazine: 2 vertical chute slots + inclined -X side-feed ramp
+            if (idx <= 0) return new Vector3(0f, 0.200f, 0f);
+            if (idx == 1) return new Vector3(0f, 0.605f, 0f);
+            int rampIdx = idx - 2;
+            return new Vector3(-0.405f * (rampIdx + 1), 0.675f + rampIdx * 0.070f, 0f);
         }
 
         private void UpdateLdrIndicator()

@@ -57,7 +57,7 @@ Interactive browser-based 2D Mecanum kinematics simulator with an in-browser ESP
 - **Wireless Phone Pairing**: Docked `SPLIT VIEW` (`BroadcastChannel`) or standalone mobile `CONTROLLER` over PeerJS WebRTC DataChannel with dynamic QR code pairing and 3-mode access control (`OPEN`, `CLOSED`, `HOST` 4-digit PIN).
 
 ### 3. 3D Ping-Pong Launcher Simulator (`docs/launcher-3d/` + Unity Root)
-Interactive 3D Unity 6 (URP) physics and mechanical simulator targeting **WebGPU primary + WebGL 2.0 automatic fallback**:
+Interactive 3D Unity 6 (URP) physics and mechanical simulator targeting **WebGPU primary + WebGL 2.0 automatic fallback** — featuring a **26 × 18 cm** low-profile recessed-wheel chassis (**Ø 6 cm** Mecanum wheels), untouched 5-stage eccentric 40T cam striker launcher, horizontal low-slung defense drivetrain, and 4-ball L-shaped side-feed hopper keeping overall robot height strictly **≤ 20 cm** (`18.75 cm` loaded Attack / `19.46 cm` peak Defense oscillation):
 - **Drive Mecanum Chassis**: `W / A / S / D` (or Arrow keys) to translate/strafe, `Q / E` to rotate
 - **Attack Launcher**: `Space` single shot, `F` toggle continuous fire, `R` refill hopper, `L` toggle LDR auto-fire
 - **Defense Mechanism**: `V` toggle 4-bar parallelogram shield oscillation
